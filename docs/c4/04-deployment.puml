@@ -19,6 +19,10 @@ Deployment_Node(weatherCloud, "Сервис wttr.in", "Внешний серви
     Container(weatherApi, "wttr.in", "wttr.in, HTTPS/JSON", "Отдаёт текущую погоду по GET /<city>?format=j1, ключ не нужен")
 }
 
+Deployment_Node(currencyCloud, "Сервис Frankfurter", "Внешний сервис, HTTPS") {
+    Container(frankfurterApi, "Frankfurter v2", "api.frankfurter.dev, HTTPS/JSON", "Отдаёт курс пары по GET /v2/rate/<base>/<quote>, ключ не нужен")
+}
+
 Deployment_Node(tunnelNode, "Публичный HTTPS-туннель", "адрес задаётся при запуске") {
     Container(tunnel, "Reverse proxy", "TLS-терминация", "Пробрасывает POST /telegram/webhook на localhost:3002")
 }
@@ -36,6 +40,7 @@ Rel_Down(tunnelNode, honoApp, "Проксирует запрос", "HTTP, localh
 Rel_Up(honoApp, botApi, "sendMessage, setWebhook", "HTTPS, порт 443")
 Rel_Up(honoApp, jokeApi, "getRandomJoke (команда /joke)", "HTTPS, порт 443")
 Rel_Up(honoApp, weatherApi, "getCurrentWeather (команда /weather)", "HTTPS, порт 443")
+Rel_Up(honoApp, frankfurterApi, "getRate (команда /convert)", "HTTPS, порт 443")
 Rel(honoApp, config, "читает секреты при старте", "import")
 
 note right of process

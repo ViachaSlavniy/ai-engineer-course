@@ -16,6 +16,7 @@ export const startMessageUseCase = {
         "/start — приветствие",
         "/joke [категория] — случайная шутка",
         "/weather [город] — погода сейчас",
+        "/convert [сумма] USD RUB — конвертация валюты",
         "/help — список команд",
     ].join("\n"),
 

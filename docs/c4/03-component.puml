@@ -8,7 +8,7 @@ Container_Boundary(app, "Hono HTTP-приложение (один процесс
 
     Component(httpApp, "presentation/http-app.mjs", "Presentation: Hono-приложение", "Создаёт httpApp, монтирует telegramWebhookRouter по пути /telegram, задаёт notFound: 404 { message, code }")
 
-    Component(webhookRouter, "presentation/telegram-webhook-router.mjs", "Presentation: маршрут вебхука", "POST /webhook (в составе httpApp — POST /telegram/webhook): сверяет X-Telegram-Bot-Api-Secret-Token с TELEGRAM_WEBHOOK_SECRET (иначе 401), читает JSON, вызывает telegramMessagesRouter.route({ chatId, text }), отвечает 200 {}")
+    Component(webhookRouter, "presentation/telegram-webhook-router.mjs", "Presentation: маршрут вебхука", "POST /webhook (в составе httpApp — POST /telegram/webhook): сверяет X-Telegram-Bot-Api-Secret-Token с TELEGRAM_WEBHOOK_SECRET (иначе 401), читает JSON, берёт message ?? edited_message, при отсутствии chat.id отвечает 200 {} и пропускает апдейт, иначе вызывает telegramMessagesRouter.route({ chatId, text }) и отвечает 200 {}")
 
     Component(messagesRouter, "presentation/telegram-messages-router.mjs", "Presentation: диспетчер команд", "route({ chatId, text }): берёт первое слово как команду и остальные как аргументы; /start (включая /start@bot) -> startMessageUseCase, /joke [категория] (включая /joke@bot) -> showJokeUseCase с category = args[0], /weather [город] (включая /weather@bot) -> showWeatherUseCase с city = args.join(' '), /help -> showCommandsUseCase, остальной текст -> echoMessageUseCase. Не читает update.* и не делает HTTP")
 
@@ -22,11 +22,15 @@ Container_Boundary(app, "Hono HTTP-приложение (один процесс
 
     Component(echoUsecase, "application/echo-message-use-case.mjs", "Application: эхо", "execute({ chatId, text }): пустой текст игнорирует, иначе планирует sendMessage через replyDelayMs = 5000 мс. Всегда возвращает null")
 
+    Component(convertUsecase, "application/convert-currency-use-case.mjs", "Application: команда /convert", "execute({ chatId, args }): разбирает [сумма?] <из> <в> (запятая как разделитель, регистр не важен); пусто -> hintText, кривая форма -> invalidRequestText; getRate(from, to) -> DTO, null (неизвестная валюта) или ошибка; собирает buildRateText (сумма, курс, дата); при сбое API отправляет fallbackText, а не 500; всегда возвращает null")
+
     Component(adapter, "adapters/telegram-api-client.mjs", "Adapter: Telegram API client", "getUpdates(), sendMessage(), setWebhook(). Единственный слой, знающий HTTP, URL и формат ответов Telegram; наружу отдаёт DTO")
 
     Component(jokeAdapter, "adapters/joke-api-client.mjs", "Adapter: Joke API client", "getRandomJoke(category = 'Any'): GET https://v2.jokeapi.dev/joke/<category>?safe-mode, сводит single и twopart к DTO { text }; публикует список categories (Programming, Miscellaneous, Dark, Pun, Spooky, Christmas); ключ не нужен")
 
     Component(weatherAdapter, "adapters/weather-api-client.mjs", "Adapter: Weather API client", "getCurrentWeather(city): GET https://wttr.in/<city>?format=j1 с User-Agent: telegram-echo-bot; current_condition/nearest_area -> DTO { city, country, temperatureC, feelsLikeC, description, humidity, windKmph, windDirection }; null, если тело содержит 'location not found'; ключ не нужен")
+
+    Component(frankfurterAdapter, "adapters/frankfurter-api-client.mjs", "Adapter: Frankfurter API client", "getRate(base, quote): GET https://api.frankfurter.dev/v2/rate/<base>/<quote> -> DTO { base, quote, rate, date }; null при HTTP 422 (неизвестная валюта); ключ не нужен")
 }
 
 Component(config, "token.mjs", "Конфигурация (корень репозитория)", "BOT_TOKEN и TELEGRAM_WEBHOOK_SECRET")
@@ -34,6 +38,7 @@ Component(config, "token.mjs", "Конфигурация (корень репо�
 System_Ext(telegram, "Telegram Bot API", "api.telegram.org")
 System_Ext(jokeApi, "JokeAPI", "v2.jokeapi.dev")
 System_Ext(weatherApi, "wttr.in", "wttr.in")
+System_Ext(frankfurterApi, "Frankfurter", "api.frankfurter.dev")
 
 Rel(index, httpApp, "serve({ fetch: httpApp.fetch, port })")
 Rel(index, adapter, "setWebhook(webhookUrl) при старте")
@@ -42,6 +47,7 @@ Rel(webhookRouter, messagesRouter, "route({ chatId, text })")
 Rel(messagesRouter, startUsecase, "execute({ chatId }) для /start")
 Rel(messagesRouter, jokeUsecase, "execute({ chatId, category }) для /joke")
 Rel(messagesRouter, weatherUsecase, "execute({ chatId, city }) для /weather")
+Rel(messagesRouter, convertUsecase, "execute({ chatId, args }) для /convert")
 Rel(messagesRouter, commandsUsecase, "execute({ chatId }) для /help")
 Rel(messagesRouter, echoUsecase, "execute({ chatId, text }) для остального текста")
 Rel(webhookRouter, config, "читает TELEGRAM_WEBHOOK_SECRET")
@@ -51,12 +57,15 @@ Rel(jokeUsecase, jokeAdapter, "getRandomJoke(category)")
 Rel(jokeUsecase, adapter, "sendMessage(chatId, text) сразу")
 Rel(weatherUsecase, weatherAdapter, "getCurrentWeather(city)")
 Rel(weatherUsecase, adapter, "sendMessage(chatId, текст погоды | fallbackText) сразу")
+Rel(convertUsecase, frankfurterAdapter, "getRate(from, to)")
+Rel(convertUsecase, adapter, "sendMessage(chatId, текст курса | fallbackText) сразу")
 Rel(commandsUsecase, adapter, "sendMessage(chatId, commandsText) сразу")
 Rel(echoUsecase, adapter, "sendMessage(chatId, text) через 5 с")
 Rel(adapter, config, "читает BOT_TOKEN и TELEGRAM_WEBHOOK_SECRET")
 Rel(adapter, telegram, "HTTPS / JSON")
 Rel(jokeAdapter, jokeApi, "HTTPS / JSON")
 Rel(weatherAdapter, weatherApi, "HTTPS / JSON")
+Rel(frankfurterAdapter, frankfurterApi, "HTTPS / JSON")
 Rel(telegram, httpApp, "POST /telegram/webhook", "HTTPS + secret-token")
 
 note right of adapter
@@ -67,8 +76,9 @@ end note
 note bottom of webhookRouter
   Роутер импортирует TELEGRAM_WEBHOOK_SECRET напрямую
   из token.mjs — секрет не передаётся параметром.
-  update.message.* читается без проверки: апдейт без message
-  (edited_message, channel_post и т.п.) даст 500.
+  message ?? edited_message: правка сообщения обрабатывается
+  как обычное сообщение. Апдейты без чата (channel_post и т.п.)
+  подтверждаются 200 {} и пропускаются.
 end note
 
 SHOW_LEGEND()

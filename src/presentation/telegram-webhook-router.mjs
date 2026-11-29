@@ -12,9 +12,21 @@ export const telegramWebhookRouter = new Hono().post("/webhook", async (c) => {
 
     const update = await c.req.json();
 
+    // Telegram присылает либо новое сообщение (message), либо правку
+    // предыдущего (edited_message). Для бота это один и тот же текст,
+    // поэтому дальше работает обычный диспетчер команд.
+    const message = update.message ?? update.edited_message;
+
+    // Остальные типы апдейтов (channel_post, edited_channel_post и т.п.)
+    // нам не нужны: подтверждаем доставку и молча их пропускаем,
+    // чтобы Telegram не повторял запрос бесконечно.
+    if (message?.chat?.id === undefined) {
+        return c.json({});
+    }
+
     await telegramMessagesRouter.route({
-        chatId: update.message.chat.id,
-        text: update.message.text,
+        chatId: message.chat.id,
+        text: message.text,
     });
 
     return c.json({});
