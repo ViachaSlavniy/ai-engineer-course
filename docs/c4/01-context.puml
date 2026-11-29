@@ -6,7 +6,7 @@ LAYOUT_LEFT_RIGHT()
 
 Person(user, "Пользователь Telegram", "Пишет боту текстовые сообщения в личном чате или группе")
 
-System(bot, "Telegram Echo Bot", "Hono-приложение на Node.js: принимает вебхук Telegram, проверяет secret-token, приветствует по /start, присылает шутку по /joke и отвечает эхом на текст сообщения с задержкой 5 секунд")
+System(bot, "Telegram Echo Bot", "Hono-приложение на Node.js: принимает вебхук Telegram, проверяет secret-token, приветствует по /start, присылает шутку по /joke, показывает список команд по /help и отвечает эхом на текст сообщения с задержкой 5 секунд")
 
 System_Ext(telegram, "Telegram Bot API", "Облачный API Telegram: доставляет апдейты по вебхуку и отправляет сообщения от имени бота")
 

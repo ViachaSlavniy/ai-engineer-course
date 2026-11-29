@@ -1,15 +1,18 @@
 import { echoMessageUseCase } from "../application/echo-message-use-case.mjs";
+import { showCommandsUseCase } from "../application/show-commands-use-case.mjs";
 import { showJokeUseCase } from "../application/show-joke-use-case.mjs";
 import { startMessageUseCase } from "../application/start-message-use-case.mjs";
 
 // ---------------------------------------------------------------------
 // PRESENTATION: Telegram messages router
 // Разбирает текст сообщения и выбирает use case по команде.
-// /start -> приветствие, /joke -> шутка, остальной текст -> эхо.
+// /start -> приветствие, /joke -> шутка, /help -> список команд,
+// остальной текст -> эхо.
 // ---------------------------------------------------------------------
 
 const START_COMMAND = "/start";
 const JOKE_COMMAND = "/joke";
+const HELP_COMMAND = "/help";
 
 export const telegramMessagesRouter = {
     async route({ chatId, text }) {
@@ -19,14 +22,16 @@ export const telegramMessagesRouter = {
         const [rawCommand] = text.trim().split(/\s+/);
         const command = rawCommand.split("@")[0].toLowerCase();
 
-        if (command === START_COMMAND) {
-            return startMessageUseCase.execute({ chatId });
+        switch (command) {
+            case START_COMMAND:
+                return startMessageUseCase.execute({ chatId });
+            case JOKE_COMMAND:
+                return showJokeUseCase.execute({ chatId });
+            case HELP_COMMAND:
+                return showCommandsUseCase.execute({ chatId });
+            default:
+                // Любой другой текст, включая неизвестные команды, уходит в эхо.
+                return echoMessageUseCase.execute({ chatId, text });
         }
-
-        if (command === JOKE_COMMAND) {
-            return showJokeUseCase.execute({ chatId });
-        }
-
-        return echoMessageUseCase.execute({ chatId, text });
     },
 };
