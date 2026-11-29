@@ -1,13 +1,15 @@
 import { echoMessageUseCase } from "../application/echo-message-use-case.mjs";
 import { showCommandsUseCase } from "../application/show-commands-use-case.mjs";
 import { showJokeUseCase } from "../application/show-joke-use-case.mjs";
+import { showWeatherUseCase } from "../application/show-weather-use-case.mjs";
 import { startMessageUseCase } from "../application/start-message-use-case.mjs";
 
 // ---------------------------------------------------------------------
 // PRESENTATION: Telegram messages router
 // Разбирает текст сообщения и выбирает use case по команде.
-// /start -> приветствие, /joke [категория] -> шутка, /help -> список
-// команд, остальной текст -> эхо.
+// /start -> приветствие, /joke [категория] -> шутка,
+// /weather [город] -> погода, /help -> список команд,
+// остальной текст -> эхо.
 // ---------------------------------------------------------------------
 
 export const telegramMessagesRouter = {
@@ -16,6 +18,7 @@ export const telegramMessagesRouter = {
     commands: {
         start: "/start",
         joke: "/joke",
+        weather: "/weather",
         help: "/help",
     },
 
@@ -32,6 +35,12 @@ export const telegramMessagesRouter = {
                 return startMessageUseCase.execute({ chatId });
             case this.commands.joke:
                 return showJokeUseCase.execute({ chatId, category: args[0] });
+            case this.commands.weather:
+                // Город может быть из нескольких слов: /weather New York.
+                return showWeatherUseCase.execute({
+                    chatId,
+                    city: args.join(" "),
+                });
             case this.commands.help:
                 return showCommandsUseCase.execute({ chatId });
             default:

@@ -16,6 +16,7 @@ export const showCommandsUseCase = {
         "",
         "/start — приветствие",
         "/joke [категория] — случайная шутка",
+        "/weather [город] — погода сейчас",
         "/help — список команд",
         "",
         `Категории шуток: ${jokeApiClient.categories.join(", ")}`,

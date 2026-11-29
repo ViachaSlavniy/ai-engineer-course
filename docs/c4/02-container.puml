@@ -12,13 +12,15 @@ System_Boundary(system, "Telegram Echo Bot") {
 
 System_Ext(telegram, "Telegram Bot API", "api.telegram.org: доставка вебхуков и отправка сообщений")
 System_Ext(jokeApi, "JokeAPI", "v2.jokeapi.dev: случайные шутки, JSON, без ключа")
+System_Ext(weatherApi, "wttr.in", "wttr.in: текущая погода по городу, JSON, без ключа")
 System_Ext(tunnel, "Публичный HTTPS-туннель", "TLS-терминация и проксирование на localhost:3002")
 
 Rel(user, telegram, "Пишет сообщение боту")
 Rel(telegram, tunnel, "POST /telegram/webhook", "HTTPS, secret-token")
 Rel(tunnel, app, "Проксирует запрос на порт 3002", "HTTP")
 Rel(app, telegram, "sendMessage, setWebhook", "HTTPS, JSON")
-Rel(app, jokeApi, "GET /joke/Any?safe-mode", "HTTPS, JSON")
+Rel(app, jokeApi, "GET /joke/<category>?safe-mode", "HTTPS, JSON")
+Rel(app, weatherApi, "GET /<city>?format=j1", "HTTPS, JSON")
 Rel(telegram, user, "Доставляет ответ")
 
 note right of tunnel

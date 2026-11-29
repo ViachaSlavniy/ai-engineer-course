@@ -6,7 +6,8 @@
 Проект принимает апдейты **по вебхуку** (не polling): Hono-приложение слушает
 порт, Telegram присылает `POST /telegram/webhook`, приложение отвечает эхом
 с задержкой 5 секунд, приветствием на `/start`, шуткой с jokeapi.dev
-на `/joke` или списком команд на `/help`. Состояния, БД и очередей нет.
+на `/joke`, погодой с wttr.in на `/weather` или списком команд на `/help`.
+Состояния, БД и очередей нет.
 
 ## Состав проекта
 
@@ -15,13 +16,15 @@
 | `src/index.mjs` | composition root: читает `PORT`, поднимает сервер, задаёт `webhookUrl`, регистрирует вебхук |
 | `src/presentation/http-app.mjs` | Hono-приложение: монтирует роутер по `/telegram`, задаёт `notFound` |
 | `src/presentation/telegram-webhook-router.mjs` | маршрут `POST /telegram/webhook`: проверка секрета, разбор апдейта, передача в диспетчер |
-| `src/presentation/telegram-messages-router.mjs` | выбор use case по команде: `/start` → приветствие, `/joke [категория]` → шутка, `/help` → список команд, остальной текст → эхо |
+| `src/presentation/telegram-messages-router.mjs` | выбор use case по команде: `/start` → приветствие, `/joke [категория]` → шутка, `/weather [город]` → погода, `/help` → список команд, остальной текст → эхо |
 | `src/application/echo-message-use-case.mjs` | Application: сценарий «ответить тем же текстом» с задержкой |
 | `src/application/start-message-use-case.mjs` | Application: сценарий команды `/start` — приветствие без задержки |
 | `src/application/show-joke-use-case.mjs` | Application: сценарий команды `/joke` — шутка в категории или `Any`, без задержки |
+| `src/application/show-weather-use-case.mjs` | Application: сценарий команды `/weather` — текущая погода по городу, без задержки |
 | `src/application/show-commands-use-case.mjs` | Application: сценарий команды `/help` — список команд и категорий без задержки |
 | `src/adapters/telegram-api-client.mjs` | Adapter: HTTP к Telegram API, маппинг ответов в DTO, регистрация вебхука |
 | `src/adapters/joke-api-client.mjs` | Adapter: HTTP к jokeapi.dev, список категорий, маппинг single/twopart в `{ text }` |
+| `src/adapters/weather-api-client.mjs` | Adapter: HTTP к wttr.in, маппинг `current_condition` в DTO погоды |
 | `token.mjs` | конфигурация в корне репозитория: `BOT_TOKEN`, `TELEGRAM_WEBHOOK_SECRET` |
 | `docs/c4/*.puml` | C4-диаграммы (контекст, контейнеры, компоненты, развёртывание) |
 | `package.json` | скрипты `dev` (`node --watch src/index.mjs`) и `start`, зависимости Hono |
@@ -43,9 +46,11 @@
 | Application | `src/application/echo-message-use-case.mjs` | `echoMessageUseCase` | решение «кому и что ответить», отложенная отправка через `replyDelayMs` |
 | Application | `src/application/start-message-use-case.mjs` | `startMessageUseCase` | приветствие на `/start`, отправка сразу |
 | Application | `src/application/show-joke-use-case.mjs` | `showJokeUseCase` | шутка на `/joke`: категория из аргумента или `Any`, `jokeApiClient.getRandomJoke()` + отправка сразу |
+| Application | `src/application/show-weather-use-case.mjs` | `showWeatherUseCase` | погода на `/weather [город]`: подсказка без города, `weatherApiClient.getCurrentWeather()` + отправка сразу |
 | Application | `src/application/show-commands-use-case.mjs` | `showCommandsUseCase` | список команд и категорий на `/help`, отправка сразу |
 | Adapter | `src/adapters/telegram-api-client.mjs` | `telegramApiClient` | HTTP к Telegram API, маппинг ответов в DTO, `setWebhook` |
 | Adapter | `src/adapters/joke-api-client.mjs` | `jokeApiClient` | HTTP к jokeapi.dev, маппинг ответа в `{ text }`, без токена |
+| Adapter | `src/adapters/weather-api-client.mjs` | `weatherApiClient` | HTTP к wttr.in, маппинг погоды в DTO, `null` для неизвестного города |
 
 ## Правила зависимостей
 
@@ -57,14 +62,16 @@
 - `presentation/telegram-webhook-router.mjs` импортирует `telegramMessagesRouter`
   и `TELEGRAM_WEBHOOK_SECRET` из `token.mjs`;
 - `presentation/telegram-messages-router.mjs` импортирует `startMessageUseCase`,
-  `showJokeUseCase`, `showCommandsUseCase` и `echoMessageUseCase`;
+  `showJokeUseCase`, `showWeatherUseCase`, `showCommandsUseCase`
+  и `echoMessageUseCase`;
 - `startMessageUseCase`, `showCommandsUseCase` и `echoMessageUseCase`
   импортируют только `telegramApiClient`; `showJokeUseCase` импортирует
-  `jokeApiClient` и `telegramApiClient`;
+  `jokeApiClient` и `telegramApiClient`; `showWeatherUseCase` —
+  `weatherApiClient` и `telegramApiClient`;
 - `telegramApiClient` не импортирует ничего из слоёв (только `BOT_TOKEN`
   и `TELEGRAM_WEBHOOK_SECRET` из `../../token.mjs`);
-- `jokeApiClient` не импортирует ничего: ни слоёв, ни `token.mjs` — внешний API
-  не требует ключа;
+- `jokeApiClient` и `weatherApiClient` не импортируют ничего: ни слоёв,
+  ни `token.mjs` — внешние API не требуют ключа;
 - Application не знает про Presentation, Adapter не знает ни про Application,
   ни про Presentation;
 - создание и связывание объектов — только в `src/index.mjs`.
@@ -131,6 +138,29 @@
 Правила адаптера распространяются и на `jokeApiClient`: только DTO наружу,
 `fetch` — только внутри адаптера, новый вызов внешнего API — новый метод.
 
+### Adapter — `weatherApiClient`
+
+- `baseUrl = "https://wttr.in"` — ключ не нужен, город идёт прямо в путь;
+  `notFoundMarker = "location not found"` — маркер ответа «город не найден»;
+- `getCurrentWeather(city) -> Promise<DTO | null>`
+  - `GET /<city>?format=j1`, город кодируется `encodeURIComponent`;
+    заголовок `User-Agent: telegram-echo-bot` — wttr.in просит представляться
+    и не любит анонимные частые запросы;
+  - `null` означает «город не найден»: wttr.in отвечает на это `500`
+    с текстом `location not found`, а не `404`, поэтому отличаем по телу;
+  - прочие `!response.ok`, не-JSON ответ или отсутствие `current_condition`
+    → `Error` (`Weather API: getCurrentWeather - ...`);
+  - наружу уходит DTO `{ city, country, temperatureC, feelsLikeC, description,
+    humidity, windKmph, windDirection }`; `current_condition.*`,
+    `nearest_area.*`, `weather[]` не покидают адаптер;
+  - `areaName`, `country`, `weatherDesc` в ответе — массивы `[{ value }]`,
+    адаптер разворачивает первое значение и обрезает пробелы;
+  - `Content-Type: text/plain` при JSON-теле — особенность wttr.in,
+    `response.json()` её игнорирует.
+
+Правила адаптера распространяются и на `weatherApiClient`: только DTO наружу,
+`fetch` — только внутри адаптера.
+
 ### Application — `echoMessageUseCase`
 
 - `execute({ chatId, text }) -> null`: отправка планируется таймером
@@ -162,7 +192,7 @@
   - текст приветствия — свойство `greetingText` самого use case (не константа
     модуля): массив строк,
     склеенный через `join("\n")`, — приветствие, объяснение эха, пустая строка
-    и по строке на каждую команду (`/start`, `/joke`, `/help`);
+    и по строке на каждую команду (`/start`, `/joke`, `/weather`, `/help`);
   - задержки нет: приветствие — ответ на команду, а не эхо;
   - ошибку отправки не гасит: она уходит в Presentation, вебхук вернёт `500`
     и Telegram повторит доставку.
@@ -192,6 +222,26 @@
   - сбой внешнего API нигде не логируется: в слоях нет `logger` —
     известное расхождение.
 
+### Application — `showWeatherUseCase`
+
+- `execute({ chatId, city }) -> null`: отправляет текущую погоду без задержки;
+  - `city` — весь хвост после команды (`/weather New York` → `"New York"`),
+    обрезается по краям; пусто → отправляет `hintText`
+    («Укажи город, например: /weather Москва»);
+  - `null` от `weatherApiClient.getCurrentWeather` → `buildNotFoundText(city)`
+    («Не нашёл город «…»…»), внешнего повтора нет;
+  - **сбой wttr.in не превращается в `500`**: сеть, не-JSON, `5xx` без маркера
+    «location not found» → `fallbackText`; `hintText` и `fallbackText` —
+    свойства объекта, доступны тестам;
+  - текст ответа собирает `buildWeatherText`: место (`Город (Страна)`),
+    «Сейчас +21 °C, ощущается как +19 °C», описание и строка
+    «Влажность 64%, ветер 12 км/ч NW»; положительные температуры со знаком `+`,
+    `NaN` → `—`; пустые поля не выводятся;
+  - описания wttr.in приходят на английском: словарь `descriptions`
+    переводит частые условия, незнакомые остаются как есть;
+  - параметр `chatId` обязателен: без него возвращает `null`;
+  - ошибку отправки в Telegram не гасит: `500` и повтор доставки.
+
 ### Application — `showCommandsUseCase`
 
 - `execute({ chatId }) -> null`: сразу отправляет список команд через
@@ -200,11 +250,10 @@
     апдейта;
   - если `chatId` отсутствует — возвращает `null` и ничего не отправляет;
   - текст списка — свойство `commandsText` самого use case (не константа
-    модуля); это единственное
-    место, где перечислены команды бота;
+    модуля); это единственное место, где перечислены команды бота;
   - формат: заголовок «Доступные команды:», пустая строка, по строке на команду
-    (`/start`, `/joke [категория]`, `/help`) с описанием, затем список
-    категорий и пример `/joke Pun`;
+    (`/start`, `/joke [категория]`, `/weather [город]`, `/help`) с описанием,
+    затем список категорий и пример `/joke Pun`;
   - категории не дублируются: строка собирается из `jokeApiClient.categories`,
     поэтому список всегда совпадает с тем, что принимает use case;
   - задержки нет: список — ответ на команду, а не эхо; это статический текст,
@@ -238,14 +287,17 @@
 - если `text` не строка — возвращает `null`;
 - команда берётся из первого слова, приводится к нижнему регистру,
   суффикс `@bot_name` отбрасывается (`/start@MyBot` → `/start`);
-- остальные слова после команды — аргументы: `args[0]` уходит вторым
-  параметром только в `/joke`; лишние слова игнорируются;
+- остальные слова после команды — аргументы: в `/joke` уходит `args[0]`
+  (категория), в `/weather` — `args.join(" ")` (город может быть из нескольких
+  слов: `/weather New York`); лишние слова в `/joke` игнорируются;
 - ветвление — `switch (command)` по `this.commands.start` / `this.commands.joke`
-  / `this.commands.help` и `default` для эха; сами команды — свойство
-  `commands` объекта роутера;
+  / `this.commands.weather` / `this.commands.help` и `default` для эха;
+  сами команды — свойство `commands` объекта роутера;
 - `/start` → `startMessageUseCase.execute({ chatId })`;
 - `/joke [категория]` → `showJokeUseCase.execute({ chatId, category: args[0] })`
   — роутер не проверяет категорию, это делает use case;
+- `/weather [город]` → `showWeatherUseCase.execute({ chatId, city: args.join(" ") })`
+  — роутер не проверяет город, это делает use case;
 - `/help` → `showCommandsUseCase.execute({ chatId })`;
 - любой другой текст, включая неизвестные команды →
   `echoMessageUseCase.execute({ chatId, text })`;
@@ -261,8 +313,9 @@
 - Presentation не должен создавать конфигурацию сам: секрет — параметр,
   а не прямой импорт `token.mjs` (текущий код это правило нарушает);
 - `await` на вызове use case остаётся; управление возвращается сразу только
-  у эха (отправка по таймеру). `/start`, `/joke` и `/help` ждут своей отправки,
-  поэтому запрос вебхука блокируется на время запроса к Telegram и jokeapi.dev.
+  у эха (отправка по таймеру). `/start`, `/joke`, `/weather` и `/help` ждут
+  своей отправки, поэтому запрос вебхука блокируется на время запроса
+  к Telegram, jokeapi.dev и wttr.in.
 
 ### Composition root — `src/index.mjs`
 
@@ -290,6 +343,12 @@ Telegram Bot API
                  -> категория не из списка -> sendMessage(chatId, "Шуток с такой категорией нет…")
                  -> иначе (нет категории -> Any) -> jokeApiClient.getRandomJoke(category)
                       -> сразу -> sendMessage(chatId, шутка | showJokeUseCase.fallbackText)
+            -> /weather [город] -> showWeatherUseCase.execute({ chatId, city })
+                 -> города нет -> sendMessage(chatId, showWeatherUseCase.hintText)
+                 -> weatherApiClient.getCurrentWeather(city)
+                      -> null (город не найден) -> sendMessage(chatId, «Не нашёл город …»)
+                      -> сбой -> sendMessage(chatId, showWeatherUseCase.fallbackText)
+                      -> DTO -> sendMessage(chatId, buildWeatherText)
             -> /help -> showCommandsUseCase.execute({ chatId })
                  -> сразу -> telegramApiClient.sendMessage(chatId, showCommandsUseCase.commandsText)
             -> иначе -> echoMessageUseCase.execute({ chatId, text })
@@ -321,12 +380,17 @@ Telegram Bot API
 - `jokeApiClient.getRandomJoke` бросает `Error` при не-JSON ответе и при
   `data.error === true`; адаптер ошибку не гасит, это делает `showJokeUseCase`:
   пользователю уходит заглушка, вебхук отвечает `200`, повторов Telegram нет;
+- `weatherApiClient.getCurrentWeather` бросает `Error` при не-JSON ответе,
+  прочих `!ok` и пустом `current_condition`; `null` — это не ошибка,
+  а «город не найден» (`500` + `location not found` от wttr.in);
 - правило для внешних API: сбой источника — не повод для `500`; use case сам
-  решает, что показать пользователю (у `/joke` — `showJokeUseCase.fallbackText`),
-  и только
-  сбой отправки в Telegram даёт `500` и повтор доставки;
+  решает, что показать пользователю (у `/joke` и `/weather` —
+  `showJokeUseCase.fallbackText` / `showWeatherUseCase.fallbackText`),
+  и только сбой отправки в Telegram даёт `500` и повтор доставки;
 - неизвестная категория — не ошибка: `showJokeUseCase` сам отвечает
   «Шуток с категорией «…» нет» и не идёт в jokeapi.dev; `500` не возникает;
+- неизвестный город — не ошибка: `showWeatherUseCase` отвечает «Не нашёл город
+  «…»», `500` не возникает;
 - `setWebhook` ошибки не бросает: пишет в консоль и возвращает `undefined`;
   успех логируется до проверки ответа, `data.ok` не проверяется;
 - роутер не оборачивает `c.req.json()` и чтение `update.message.*` в `try/catch`:
@@ -355,6 +419,10 @@ Telegram Bot API
 - `jokeApiClient` не требует ключа и переменных окружения: адрес
   `https://v2.jokeapi.dev/joke` зашит в модуле, категория подставляется в путь,
   язык — английский;
+- `weatherApiClient` тоже без ключа: `https://wttr.in`, город в пути,
+  `User-Agent: telegram-echo-bot`; ограничений по количеству запросов
+  не публикуется, но wttr.in — сервис одного мейнтейнера, частые опросы
+  не приветствуются;
 - секреты закоммичены в git — для продакшена их нужно вынести в переменные
   окружения и убрать из репозитория;
 - порт: `PORT` из окружения, по умолчанию `3002`;
@@ -409,8 +477,9 @@ Telegram Bot API
 - модули импортируются напрямую
   (`import ... from "../src/application/echo-message-use-case.mjs"`);
 - сеть подменяется до импорта: `globalThis.fetch = fakeFetch`,
-  фейк отвечает `Response.json({ ok: true, result: ... })` для Telegram
-  и `Response.json({ error: false, type, ... })` для jokeapi.dev;
+  фейк отвечает `Response.json({ ok: true, result: ... })` для Telegram,
+  `Response.json({ error: false, type, ... })` для jokeapi.dev
+  и JSON с `current_condition`/`nearest_area` для wttr.in;
 - маршрут удобно проверять через `app.request(...)` у `httpApp`, без реального
   порта, с заголовком `X-Telegram-Bot-Api-Secret-Token`;
 - обязательные сценарии:
@@ -426,9 +495,19 @@ Telegram Bot API
   - `/joke music` → `200`, `sendMessage` с «Шуток с категорией «music» нет…»,
     jokeapi.dev не вызывается;
   - `/joke` без категории → `/joke/Any?safe-mode`; `/joke any` — тот же путь;
+  - `/weather Москва` → `200 {}`, `sendMessage` с городом, температурой,
+    описанием, влажностью и ветром; запрос на `wttr.in/Москва?format=j1`;
+  - `/weather New York` → город склеен из двух слов;
+  - `/weather` без города → `200`, `sendMessage` с `showWeatherUseCase.hintText`,
+    wttr.in не вызывается;
+  - неизвестный город (`500` + `location not found`) → `200`,
+    «Не нашёл город «…»»;
+  - сбой wttr.in (сеть, не-JSON, `5xx` без маркера) → `200`,
+    `showWeatherUseCase.fallbackText`;
   - `/help` → `200 {}`, `sendMessage` со списком команд уходит сразу;
   - `/help@MyBot` и `/HELP` → тоже список команд;
-  - список команд содержит `/start`, `/joke` и `/help`, а также все категории
+  - список команд содержит `/start`, `/joke`, `/weather` и `/help`,
+    а также все категории
     из `jokeApiClient.categories`;
   - неизвестная команда → сейчас уходит в эхо;
   - апдейт с `message` без `text` → `200`, `sendMessage` не вызывается;
@@ -441,6 +520,12 @@ Telegram Bot API
   - `getRandomJoke("Pun")` → URL `/joke/Pun?safe-mode`,
     `getRandomJoke()` → `/joke/Any?safe-mode`;
   - `getRandomJoke` при `error: true` бросает `Error` (проверяется адаптер);
+  - `getCurrentWeather`: маппинг `current_condition`/`nearest_area` в DTO
+    (числа — `Number`, описание обрезано, названия развёрнуты из `[{ value }]`);
+  - `getCurrentWeather` при `500` + `location not found` → `null`,
+    при прочих `!ok` и не-JSON → `Error`;
+  - `buildWeatherText`: положительная температура с `+`, отрицательная без,
+    `NaN` → `—`, пустые влажность/ветер не выводятся;
   - `/joke` при сбое jokeapi.dev (ошибка сети, не-JSON, `error: true`,
     пустой текст) → `200`, `sendMessage` с `showJokeUseCase.fallbackText`;
   - `/joke` при нормальном ответе → `200`, `sendMessage` с текстом шутки;
@@ -523,4 +608,12 @@ Telegram Bot API
 - шутки стали категоризированными: `/joke <категория>` подставляет категорию
   в путь `/joke/<category>?safe-mode` вместо `Any`; список категорий живёт
   в `jokeApiClient.categories` (контракт API), а проверка и текст «шуток
-  с такой категорией нет» — в `showJokeUseCase`.
+  с такой категорией нет» — в `showJokeUseCase`;
+- добавлена команда `/weather [город]`: адаптер `weatherApiClient` к wttr.in
+  (`format=j1`, без ключа) и use case `showWeatherUseCase`; город берётся
+  из всего хвоста команды, ответ — только текущая погода;
+- «город не найден» отдан адаптером как `null`, а не `Error`: wttr.in отвечает
+  `500` с текстом `location not found`, и это не сбой сервиса, а нормальный
+  пользовательский случай;
+- описания погоды приходят на английском, частые условия переводит словарь
+  `showWeatherUseCase.descriptions`, незнакомые остаются как есть.

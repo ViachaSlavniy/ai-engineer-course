@@ -6,16 +6,19 @@ LAYOUT_LEFT_RIGHT()
 
 Person(user, "Пользователь Telegram", "Пишет боту текстовые сообщения в личном чате или группе")
 
-System(bot, "Telegram Echo Bot", "Hono-приложение на Node.js: принимает вебхук Telegram, проверяет secret-token, приветствует по /start, присылает шутку по /joke, показывает список команд по /help и отвечает эхом на текст сообщения с задержкой 5 секунд")
+System(bot, "Telegram Echo Bot", "Hono-приложение на Node.js: принимает вебхук Telegram, проверяет secret-token, приветствует по /start, присылает шутку по /joke, показывает погоду по /weather, список команд по /help и отвечает эхом на текст сообщения с задержкой 5 секунд")
 
 System_Ext(telegram, "Telegram Bot API", "Облачный API Telegram: доставляет апдейты по вебхуку и отправляет сообщения от имени бота")
 
-System_Ext(jokeApi, "JokeAPI (jokeapi.dev)", "Внешний API случайных шуток: GET /joke/Any?safe-mode, JSON, без ключа")
+System_Ext(jokeApi, "JokeAPI (jokeapi.dev)", "Внешний API случайных шуток: GET /joke/<category>?safe-mode, JSON, без ключа")
+
+System_Ext(weatherApi, "wttr.in", "Внешний сервис погоды: GET /<city>?format=j1, JSON, без ключа")
 
 Rel(user, telegram, "Отправляет сообщение боту")
 Rel(telegram, bot, "POST /telegram/webhook", "HTTPS, JSON, X-Telegram-Bot-Api-Secret-Token")
 Rel(bot, telegram, "sendMessage, setWebhook", "HTTPS, JSON")
 Rel(bot, jokeApi, "getRandomJoke", "HTTPS, JSON")
+Rel(bot, weatherApi, "getCurrentWeather", "HTTPS, JSON")
 Rel(telegram, user, "Доставляет ответ")
 
 note right of bot

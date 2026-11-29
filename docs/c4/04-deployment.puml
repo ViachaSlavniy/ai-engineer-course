@@ -12,7 +12,11 @@ Deployment_Node(telegramCloud, "Облако Telegram", "Инфраструкт�
 }
 
 Deployment_Node(jokeCloud, "Облако jokeapi.dev", "Внешний сервис, HTTPS") {
-    Container(jokeApi, "JokeAPI", "v2.jokeapi.dev, HTTPS/JSON", "Отдаёт случайную шутку по GET /joke/Any?safe-mode, ключ не нужен")
+    Container(jokeApi, "JokeAPI", "v2.jokeapi.dev, HTTPS/JSON", "Отдаёт случайную шутку по GET /joke/<category>?safe-mode, ключ не нужен")
+}
+
+Deployment_Node(weatherCloud, "Сервис wttr.in", "Внешний сервис, HTTPS") {
+    Container(weatherApi, "wttr.in", "wttr.in, HTTPS/JSON", "Отдаёт текущую погоду по GET /<city>?format=j1, ключ не нужен")
 }
 
 Deployment_Node(tunnelNode, "Публичный HTTPS-туннель", "адрес задаётся при запуске") {
@@ -31,6 +35,7 @@ Rel_Right(telegramCloud, tunnelNode, "POST /telegram/webhook", "HTTPS, порт 
 Rel_Down(tunnelNode, honoApp, "Проксирует запрос", "HTTP, localhost:3002")
 Rel_Up(honoApp, botApi, "sendMessage, setWebhook", "HTTPS, порт 443")
 Rel_Up(honoApp, jokeApi, "getRandomJoke (команда /joke)", "HTTPS, порт 443")
+Rel_Up(honoApp, weatherApi, "getCurrentWeather (команда /weather)", "HTTPS, порт 443")
 Rel(honoApp, config, "читает секреты при старте", "import")
 
 note right of process
