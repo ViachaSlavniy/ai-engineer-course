@@ -10,11 +10,15 @@ import { startMessageUseCase } from "../application/start-message-use-case.mjs";
 // команд, остальной текст -> эхо.
 // ---------------------------------------------------------------------
 
-const START_COMMAND = "/start";
-const JOKE_COMMAND = "/joke";
-const HELP_COMMAND = "/help";
-
 export const telegramMessagesRouter = {
+    // Все команды бота в одном месте: добавили команду — добавили сюда
+    // и ветку в switch ниже.
+    commands: {
+        start: "/start",
+        joke: "/joke",
+        help: "/help",
+    },
+
     async route({ chatId, text }) {
         if (typeof text !== "string") return null;
 
@@ -24,11 +28,11 @@ export const telegramMessagesRouter = {
         const command = rawCommand.split("@")[0].toLowerCase();
 
         switch (command) {
-            case START_COMMAND:
+            case this.commands.start:
                 return startMessageUseCase.execute({ chatId });
-            case JOKE_COMMAND:
+            case this.commands.joke:
                 return showJokeUseCase.execute({ chatId, category: args[0] });
-            case HELP_COMMAND:
+            case this.commands.help:
                 return showCommandsUseCase.execute({ chatId });
             default:
                 // Любой другой текст, включая неизвестные команды, уходит в эхо.

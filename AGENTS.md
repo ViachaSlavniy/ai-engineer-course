@@ -155,11 +155,12 @@
 ### Application — `startMessageUseCase`
 
 - `execute({ chatId }) -> null`: сразу отправляет приветствие через
-  `telegramApiClient.sendMessage(chatId, GREETING_TEXT)`;
+  `telegramApiClient.sendMessage(chatId, this.greetingText)`;
   - параметр только `chatId`: use case не знает про `text` и про структуру
     апдейта;
   - если `chatId` отсутствует — возвращает `null` и ничего не отправляет;
-  - текст приветствия — константа `GREETING_TEXT` внутри модуля: массив строк,
+  - текст приветствия — свойство `greetingText` самого use case (не константа
+    модуля): массив строк,
     склеенный через `join("\n")`, — приветствие, объяснение эха, пустая строка
     и по строке на каждую команду (`/start`, `/joke`, `/help`);
   - задержки нет: приветствие — ответ на команду, а не эхо;
@@ -182,8 +183,9 @@
   - задержки нет: шутка — ответ на команду, а не эхо;
   - **сбой jokeapi.dev не превращается в `500`**: ошибка сети, не-JSON ответ,
     `data.error === true` или пустой текст перехватываются в `try/catch`,
-    и пользователю уходит `FALLBACK_TEXT` («Не получилось достать шутку 😔 …»);
-    наружу `fallbackText` выставлен для тестов, как `replyDelayMs` у эха;
+    и пользователю уходит `this.fallbackText` («Не получилось достать шутку 😔 …»);
+    наружу он выставлен свойством `fallbackText` для тестов, как `replyDelayMs`
+    у эха;
   - ошибку отправки в Telegram по-прежнему не гасит: она уходит
     в Presentation, вебхук вернёт `500`, и Telegram повторит доставку
     (шутка может оказаться дубликатом, идемпотентности нет);
@@ -193,11 +195,12 @@
 ### Application — `showCommandsUseCase`
 
 - `execute({ chatId }) -> null`: сразу отправляет список команд через
-  `telegramApiClient.sendMessage(chatId, COMMANDS_TEXT)`;
+  `telegramApiClient.sendMessage(chatId, this.commandsText)`;
   - параметр только `chatId`: use case не знает про `text` и про структуру
     апдейта;
   - если `chatId` отсутствует — возвращает `null` и ничего не отправляет;
-  - текст списка — константа `COMMANDS_TEXT` внутри модуля; это единственное
+  - текст списка — свойство `commandsText` самого use case (не константа
+    модуля); это единственное
     место, где перечислены команды бота;
   - формат: заголовок «Доступные команды:», пустая строка, по строке на команду
     (`/start`, `/joke [категория]`, `/help`) с описанием, затем список
@@ -237,8 +240,9 @@
   суффикс `@bot_name` отбрасывается (`/start@MyBot` → `/start`);
 - остальные слова после команды — аргументы: `args[0]` уходит вторым
   параметром только в `/joke`; лишние слова игнорируются;
-- ветвление — `switch (command)` с константами `START_COMMAND`,
-  `JOKE_COMMAND`, `HELP_COMMAND` и `default` для эха;
+- ветвление — `switch (command)` по `this.commands.start` / `this.commands.joke`
+  / `this.commands.help` и `default` для эха; сами команды — свойство
+  `commands` объекта роутера;
 - `/start` → `startMessageUseCase.execute({ chatId })`;
 - `/joke [категория]` → `showJokeUseCase.execute({ chatId, category: args[0] })`
   — роутер не проверяет категорию, это делает use case;
@@ -281,13 +285,13 @@ Telegram Bot API
        -> c.req.json()
        -> telegramMessagesRouter.route({ chatId, text })  // выбор по команде
             -> /start -> startMessageUseCase.execute({ chatId })
-                 -> сразу -> telegramApiClient.sendMessage(chatId, GREETING_TEXT)
+                 -> сразу -> telegramApiClient.sendMessage(chatId, startMessageUseCase.greetingText)
             -> /joke [категория] -> showJokeUseCase.execute({ chatId, category })
                  -> категория не из списка -> sendMessage(chatId, "Шуток с такой категорией нет…")
                  -> иначе (нет категории -> Any) -> jokeApiClient.getRandomJoke(category)
-                      -> сразу -> sendMessage(chatId, шутка | FALLBACK_TEXT)
+                      -> сразу -> sendMessage(chatId, шутка | showJokeUseCase.fallbackText)
             -> /help -> showCommandsUseCase.execute({ chatId })
-                 -> сразу -> telegramApiClient.sendMessage(chatId, COMMANDS_TEXT)
+                 -> сразу -> telegramApiClient.sendMessage(chatId, showCommandsUseCase.commandsText)
             -> иначе -> echoMessageUseCase.execute({ chatId, text })
                  -> через replyDelayMs -> telegramApiClient.sendMessage(chatId, text)
        -> 200 {}
@@ -318,7 +322,8 @@ Telegram Bot API
   `data.error === true`; адаптер ошибку не гасит, это делает `showJokeUseCase`:
   пользователю уходит заглушка, вебхук отвечает `200`, повторов Telegram нет;
 - правило для внешних API: сбой источника — не повод для `500`; use case сам
-  решает, что показать пользователю (у `/joke` — `FALLBACK_TEXT`), и только
+  решает, что показать пользователю (у `/joke` — `showJokeUseCase.fallbackText`),
+  и только
   сбой отправки в Telegram даёт `500` и повтор доставки;
 - неизвестная категория — не ошибка: `showJokeUseCase` сам отвечает
   «Шуток с категорией «…» нет» и не идёт в jokeapi.dev; `500` не возникает;
@@ -382,12 +387,13 @@ Telegram Bot API
    метод принимает только нужные значения (например, `{ chatId, text }`).
 2. Новая команда → ветка в `src/presentation/telegram-messages-router.mjs`
    плюс use case в `src/application/`; саму команду в текст ответа не превращать,
-   а в `showCommandsUseCase` дописать строку в `COMMANDS_TEXT`.
+   а в `showCommandsUseCase.commandsText` дописать строку и завести имя команды
+   в `telegramMessagesRouter.commands`.
 3. Новый вызов Telegram → новый метод `telegramApiClient` с DTO наружу;
    новый внешний сервис (не Telegram) → отдельный адаптер в `src/adapters/`
    по образцу `jokeApiClient`, а не метод в `telegramApiClient`; в use case
    сразу решить, что показать пользователю при сбое этого сервиса
-   (заглушка, как `FALLBACK_TEXT`, а не `500`).
+   (заглушка, как `showJokeUseCase.fallbackText`, а не `500`).
 4. Новый маршрут или изменение валидации вебхука →
    `src/presentation/telegram-webhook-router.mjs` (или `http-app.mjs`);
    бизнес-решения туда не переносить.
@@ -450,6 +456,16 @@ Telegram Bot API
   новые папки и файлы создаём только в этом стиле;
 - объекты экспортируются как `const` с camelCase-именем и названием слоя
   (`telegramApiClient`, `echoMessageUseCase`, `httpApp`, `telegramWebhookRouter`);
+- **один объект на файл**: файл экспортирует ровно один объект, а всё остальное
+  живёт внутри него — тексты и списки свойствами (`greetingText`,
+  `commandsText`, `fallbackText`, `categories`), вспомогательные функции
+  методами (`resolveCategory`, `buildUnknownCategoryText`), команды —
+  вложенным объектом `telegramMessagesRouter.commands`; на уровне модуля
+  остаются только импорты и комментарии;
+  - Hono-объекты настраиваются цепочкой в том же выражении:
+    `new Hono().route(...).notFound(...)`, `new Hono().post(...)`;
+  - исключение — `src/index.mjs`: это скрипт-точка входа (composition root),
+    он ничего не экспортирует, поэтому правило к нему не применяется;
 - отступ 4 пробела (в `src/index.mjs` сейчас 2 — выравнивать при правках),
   комментарии на русском, LF, UTF-8 без BOM;
 - токен берётся из `token.mjs` в корне репозитория и импортируется только
@@ -499,10 +515,10 @@ Telegram Bot API
 - `/joke` отправляет ответ сразу, как `/start`, и не гасит ошибки —
   в отличие от эха с таймером;
 - добавлена команда `/help` (`showCommandsUseCase`): статический список команд
-  из константы `COMMANDS_TEXT`, без вызова внешних API; список — единственное
+  из свойства `commandsText`, без вызова внешних API; список — единственное
   место перечисления команд, новую команду нужно дописывать туда;
 - сбой jokeapi.dev больше не даёт `500`: `showJokeUseCase` ловит ошибку
-  адаптера и отправляет `FALLBACK_TEXT`, вебхук отвечает `200`; сама ошибка
+  адаптера и отправляет `fallbackText`, вебхук отвечает `200`; сама ошибка
   при этом не логируется — `logger` в слоях так и не появился;
 - шутки стали категоризированными: `/joke <категория>` подставляет категорию
   в путь `/joke/<category>?safe-mode` вместо `Any`; список категорий живёт
