@@ -7,7 +7,7 @@ LAYOUT_LEFT_RIGHT()
 Person(user, "Пользователь Telegram", "Пишет боту текстовые сообщения")
 
 System_Boundary(system, "Telegram Echo Bot") {
-    Container(app, "Hono HTTP-приложение", "Node.js 22+, ESM, Hono 4, @hono/node-server", "Один процесс: index.mjs, presentation/http-app.mjs, presentation/telegram-webhook-router.mjs, application и adapters. Слушает PORT (по умолчанию 3002), принимает POST /telegram/webhook")
+    Container(app, "Hono HTTP-приложение", "Node.js 22+, ESM, Hono 4, @hono/node-server", "Один процесс: index.mjs, presentation/http-app.mjs, presentation/telegram-webhook-router.mjs, presentation/telegram-messages-router.mjs, application и adapters. Слушает PORT (по умолчанию 3002), принимает POST /telegram/webhook")
 }
 
 System_Ext(telegram, "Telegram Bot API", "api.telegram.org: доставка вебхуков и отправка сообщений")

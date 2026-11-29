@@ -8,9 +8,13 @@ Container_Boundary(app, "Hono HTTP-приложение (один процесс
 
     Component(httpApp, "presentation/http-app.mjs", "Presentation: Hono-приложение", "Создаёт httpApp, монтирует telegramWebhookRouter по пути /telegram, задаёт notFound: 404 { message, code }")
 
-    Component(router, "presentation/telegram-webhook-router.mjs", "Presentation: маршрут вебхука", "POST /webhook (в составе httpApp — POST /telegram/webhook): сверяет X-Telegram-Bot-Api-Secret-Token с TELEGRAM_WEBHOOK_SECRET (иначе 401), читает JSON, вызывает execute({ chatId, text }), отвечает 200 {}")
+    Component(webhookRouter, "presentation/telegram-webhook-router.mjs", "Presentation: маршрут вебхука", "POST /webhook (в составе httpApp — POST /telegram/webhook): сверяет X-Telegram-Bot-Api-Secret-Token с TELEGRAM_WEBHOOK_SECRET (иначе 401), читает JSON, вызывает telegramMessagesRouter.route({ chatId, text }), отвечает 200 {}")
 
-    Component(usecase, "application/echo-message-use-case.mjs", "Application: use case", "execute({ chatId, text }): пустой текст игнорирует, иначе планирует sendMessage через replyDelayMs = 5000 мс. Всегда возвращает null")
+    Component(messagesRouter, "presentation/telegram-messages-router.mjs", "Presentation: диспетчер команд", "route({ chatId, text }): /start (включая /start@bot) -> startMessageUseCase, остальной текст -> echoMessageUseCase. Не читает update.* и не делает HTTP")
+
+    Component(startUsecase, "application/start-message-use-case.mjs", "Application: команда /start", "execute({ chatId }): сразу отправляет приветствие GREETING_TEXT через sendMessage, всегда возвращает null")
+
+    Component(echoUsecase, "application/echo-message-use-case.mjs", "Application: эхо", "execute({ chatId, text }): пустой текст игнорирует, иначе планирует sendMessage через replyDelayMs = 5000 мс. Всегда возвращает null")
 
     Component(adapter, "adapters/telegram-api-client.mjs", "Adapter: Telegram API client", "getUpdates(), sendMessage(), setWebhook(). Единственный слой, знающий HTTP, URL и формат ответов Telegram; наружу отдаёт DTO")
 }
@@ -21,10 +25,13 @@ System_Ext(telegram, "Telegram Bot API", "api.telegram.org")
 
 Rel(index, httpApp, "serve({ fetch: httpApp.fetch, port })")
 Rel(index, adapter, "setWebhook(webhookUrl) при старте")
-Rel(httpApp, router, "route('/telegram', ...)")
-Rel(router, usecase, "execute({ chatId, text })")
-Rel(router, config, "читает TELEGRAM_WEBHOOK_SECRET")
-Rel(usecase, adapter, "sendMessage(chatId, text) через 5 с")
+Rel(httpApp, webhookRouter, "route('/telegram', ...)")
+Rel(webhookRouter, messagesRouter, "route({ chatId, text })")
+Rel(messagesRouter, startUsecase, "execute({ chatId }) для /start")
+Rel(messagesRouter, echoUsecase, "execute({ chatId, text }) для остального текста")
+Rel(webhookRouter, config, "читает TELEGRAM_WEBHOOK_SECRET")
+Rel(startUsecase, adapter, "sendMessage(chatId, GREETING_TEXT) сразу")
+Rel(echoUsecase, adapter, "sendMessage(chatId, text) через 5 с")
 Rel(adapter, config, "читает BOT_TOKEN и TELEGRAM_WEBHOOK_SECRET")
 Rel(adapter, telegram, "HTTPS / JSON")
 Rel(telegram, httpApp, "POST /telegram/webhook", "HTTPS + secret-token")
@@ -34,7 +41,7 @@ note right of adapter
   и в текущем вебхук-сценарии не вызывается.
 end note
 
-note bottom of router
+note bottom of webhookRouter
   Роутер импортирует TELEGRAM_WEBHOOK_SECRET напрямую
   из token.mjs — секрет не передаётся параметром.
   update.message.* читается без проверки: апдейт без message

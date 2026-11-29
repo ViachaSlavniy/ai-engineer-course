@@ -1,6 +1,6 @@
 import {Hono} from "hono";
 import {TELEGRAM_WEBHOOK_SECRET} from "../../token.mjs";
-import {echoMessageUseCase} from "../application/echo-message-use-case.mjs";
+import {telegramMessagesRouter} from "./telegram-messages-router.mjs";
 
 // Mounted under /telegram in httpApp, so this route is POST /telegram/webhook
 export const telegramWebhookRouter = new Hono();
@@ -12,7 +12,7 @@ telegramWebhookRouter.post("/webhook", async (c) => {
 
     const update = await c.req.json();
 
-    await echoMessageUseCase.execute({
+    await telegramMessagesRouter.route({
         chatId: update.message.chat.id,
         text: update.message.text,
     });

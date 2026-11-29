@@ -8,7 +8,7 @@
 | --- | --- | --- |
 | [`01-context.puml`](01-context.puml) | L1 — контекст | Пользователь, сам бот и Telegram Bot API; границы системы |
 | [`02-container.puml`](02-container.puml) | L2 — контейнеры | Единственный контейнер — Hono-приложение на Node.js, плюс Telegram API и HTTPS-туннель |
-| [`03-component.puml`](03-component.puml) | L3 — компоненты | `index.mjs` → `http-app.mjs` → `telegram-webhook-router.mjs` → use case → adapter, конфигурация `token.mjs` |
+| [`03-component.puml`](03-component.puml) | L3 — компоненты | `index.mjs` → `http-app.mjs` → `telegram-webhook-router.mjs` → `telegram-messages-router.mjs` → use cases → adapter, конфигурация `token.mjs` |
 | [`04-deployment.puml`](04-deployment.puml) | Deployment | Узлы: устройство пользователя, облако Telegram, туннель, машина с процессом Node.js на порту 3002 |
 
 PNG в репозитории не лежат: диаграммы рендерятся из `.puml` любым из способов ниже.
@@ -42,8 +42,9 @@ java -jar plantuml.jar -charset UTF-8 -tpng docs/c4/*.puml
 - **Один процесс.** `src/index.mjs` вызывает `serve({ fetch: httpApp.fetch, port })`
   из `@hono/node-server`; порт берётся из `PORT`, по умолчанию `3002`.
 - **Слои внутри одного контейнера.** `http-app.mjs` монтирует
-  `telegramWebhookRouter` по пути `/telegram`; маршрут вызывает
-  `echoMessageUseCase.execute()`, а тот через 5 секунд — `telegramApiClient.sendMessage()`.
+  `telegramWebhookRouter` по пути `/telegram`; маршрут передаёт `chatId`/`text`
+  в `telegramMessagesRouter`, который выбирает use case. `startMessageUseCase`
+  отправляет приветствие сразу, `echoMessageUseCase` — через 5 секунд.
   Отдельных контейнеров у слоёв нет.
 - **Вебхук, а не polling.** При старте `index.mjs` вызывает
   `telegramApiClient.setWebhook(webhookUrl)`, поэтому `getUpdates()` в текущем
@@ -58,6 +59,9 @@ java -jar plantuml.jar -charset UTF-8 -tpng docs/c4/*.puml
 - **Проверка запроса.** Маршрут `POST /telegram/webhook` сверяет заголовок
   `X-Telegram-Bot-Api-Secret-Token` с секретом и при несовпадении отвечает
   `401 { "message": "Unauthorized" }`.
+- **Команды.** `/start` (в том числе `/start@bot_name`) вызывает
+  `startMessageUseCase` — приветствие уходит без задержки. Остальной текст,
+  включая неизвестные команды, пока уходит в `echoMessageUseCase`.
 - **Нет БД и очередей.** Состояние живёт только в памяти процесса.
 - **`http-app.mjs` — действующее приложение**, а не мёртвый код: его импортирует
   `index.mjs`. Прежние `presentation/app.mjs` и `createApp`/`startApp` удалены.
@@ -76,6 +80,8 @@ java -jar plantuml.jar -charset UTF-8 -tpng docs/c4/*.puml
 | `index.mjs` | `src/index.mjs` |
 | `presentation/http-app.mjs` | `src/presentation/http-app.mjs` |
 | `presentation/telegram-webhook-router.mjs` | `src/presentation/telegram-webhook-router.mjs` |
+| `presentation/telegram-messages-router.mjs` | `src/presentation/telegram-messages-router.mjs` |
 | `application/echo-message-use-case.mjs` | `src/application/echo-message-use-case.mjs` |
+| `application/start-message-use-case.mjs` | `src/application/start-message-use-case.mjs` |
 | `adapters/telegram-api-client.mjs` | `src/adapters/telegram-api-client.mjs` |
 | `token.mjs` | `token.mjs` (корень репозитория) |
