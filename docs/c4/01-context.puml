@@ -1,0 +1,26 @@
+@startuml 01-context
+!include <C4/C4_Context>
+
+title C4 — Уровень 1: Контекст системы\nTelegram Echo Bot
+LAYOUT_LEFT_RIGHT()
+
+Person(user, "Пользователь Telegram", "Пишет боту текстовые сообщения в личном чате или группе")
+
+System(bot, "Telegram Echo Bot", "Hono-приложение на Node.js: принимает вебхук Telegram, проверяет secret-token и отвечает эхом на текст сообщения с задержкой 5 секунд")
+
+System_Ext(telegram, "Telegram Bot API", "Облачный API Telegram: доставляет апдейты по вебхуку и отправляет сообщения от имени бота")
+
+Rel(user, telegram, "Отправляет сообщение боту")
+Rel(telegram, bot, "POST /telegram/webhook", "HTTPS, JSON, X-Telegram-Bot-Api-Secret-Token")
+Rel(bot, telegram, "sendMessage, setWebhook", "HTTPS, JSON")
+Rel(telegram, user, "Доставляет эхо-ответ")
+
+note right of bot
+  Состояния и БД нет.
+  Offset не используется: работа идёт через вебхук.
+  URL вебхука задаётся в src/index.mjs;
+  сейчас там плейсхолдер «АДРЕС_ТУННЕЛЯ».
+end note
+
+SHOW_LEGEND()
+@enduml

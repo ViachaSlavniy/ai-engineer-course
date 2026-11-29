@@ -1,0 +1,44 @@
+@startuml 04-deployment
+!include <C4/C4_Deployment>
+
+title C4 — Диаграмма развёртывания\nTelegram Echo Bot
+
+Deployment_Node(userDevice, "Устройство пользователя", "Смартфон или ПК") {
+    Container(telegramClient, "Telegram-клиент", "Мобильное или десктопное приложение", "Отправляет сообщения и показывает ответы бота")
+}
+
+Deployment_Node(telegramCloud, "Облако Telegram", "Инфраструктура Telegram") {
+    Container(botApi, "Telegram Bot API", "api.telegram.org, HTTPS/JSON", "Принимает вызовы бота и доставляет апдейты по вебхуку")
+}
+
+Deployment_Node(tunnelNode, "Публичный HTTPS-туннель", "адрес задаётся при запуске") {
+    Container(tunnel, "Reverse proxy", "TLS-терминация", "Пробрасывает POST /telegram/webhook на localhost:3002")
+}
+
+Deployment_Node(host, "Машина разработчика или сервер", "Windows / Linux, Node.js 22+") {
+    Deployment_Node(process, "Процесс Node.js", "npm run dev / npm start") {
+        Container(honoApp, "Hono HTTP-приложение", "Node.js, порт 3002 (или PORT)", "index.mjs + presentation/http-app.mjs + presentation/telegram-webhook-router.mjs + application + adapters в одном процессе")
+    }
+    Container(config, "token.mjs", "Файл конфигурации", "BOT_TOKEN, TELEGRAM_WEBHOOK_SECRET (в корне репозитория)")
+}
+
+BiRel_Right(userDevice, telegramCloud, "Сообщения и эхо-ответы", "HTTPS")
+Rel_Right(telegramCloud, tunnelNode, "POST /telegram/webhook", "HTTPS, порт 443")
+Rel_Down(tunnelNode, honoApp, "Проксирует запрос", "HTTP, localhost:3002")
+Rel_Up(honoApp, botApi, "sendMessage, setWebhook", "HTTPS, порт 443")
+Rel(honoApp, config, "читает секреты при старте", "import")
+
+note right of process
+  Вебхук регистрируется при старте:
+  «АДРЕС_ТУННЕЛЯ»/telegram/webhook.
+  Адрес — плейсхолдер в src/index.mjs,
+  его нужно заменить на реальный туннель.
+end note
+
+note bottom of host
+  Внешних БД и очередей нет.
+  Состояние — только память процесса.
+end note
+
+SHOW_LEGEND()
+@enduml

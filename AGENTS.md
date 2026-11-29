@@ -1,0 +1,321 @@
+# Архитектура Telegram echo bot на Hono (вебхук)
+
+Памятка для развития проекта: как устроен бот сейчас и каких правил
+придерживаться, чтобы слои не начали «протекать» друг в друга.
+
+Проект принимает апдейты **по вебхуку** (не polling): Hono-приложение слушает
+порт, Telegram присылает `POST /telegram/webhook`, приложение отвечает эхом
+с задержкой 5 секунд. Состояния, БД и очередей нет.
+
+## Состав проекта
+
+| Файл / папка | Роль |
+| --- | --- |
+| `src/index.mjs` | composition root: читает `PORT`, поднимает сервер, задаёт `webhookUrl`, регистрирует вебхук |
+| `src/presentation/http-app.mjs` | Hono-приложение: монтирует роутер по `/telegram`, задаёт `notFound` |
+| `src/presentation/telegram-webhook-router.mjs` | маршрут `POST /telegram/webhook`: проверка секрета, разбор апдейта, вызов use case |
+| `src/application/echo-message-use-case.mjs` | Application: сценарий «ответить тем же текстом» с задержкой |
+| `src/adapters/telegram-api-client.mjs` | Adapter: HTTP к Telegram API, маппинг ответов в DTO, регистрация вебхука |
+| `token.mjs` | конфигурация в корне репозитория: `BOT_TOKEN`, `TELEGRAM_WEBHOOK_SECRET` |
+| `docs/c4/*.puml` | C4-диаграммы (контекст, контейнеры, компоненты, развёртывание) |
+| `package.json` | скрипты `dev` (`node --watch src/index.mjs`) и `start`, зависимости Hono |
+
+Имена папок — kebab-case (`adapters`, `application`, `presentation`); по тому же
+правилу называем все новые папки и файлы.
+
+Точка сборки — `src/index.mjs`. Здесь и только здесь создаётся приложение,
+поднимается HTTP-сервер и регистрируется вебхук.
+
+## Слои и объекты
+
+| Слой | Файл | Экспорт | Ответственность |
+| --- | --- | --- | --- |
+| Composition root | `src/index.mjs` | — | `PORT`, `webhookUrl`, `serve()`, регистрация вебхука, логирование в `console` |
+| Presentation | `src/presentation/http-app.mjs` | `httpApp` | Hono-экземпляр, монтирование роутера, `notFound` |
+| Presentation | `src/presentation/telegram-webhook-router.mjs` | `telegramWebhookRouter` | маршрут вебхука, проверка секрета, чтение апдейта, вызов use case |
+| Application | `src/application/echo-message-use-case.mjs` | `echoMessageUseCase` | решение «кому и что ответить», отложенная отправка через `replyDelayMs` |
+| Adapter | `src/adapters/telegram-api-client.mjs` | `telegramApiClient` | HTTP к Telegram API, маппинг ответов в DTO, `setWebhook` |
+
+## Правила зависимостей
+
+Разрешённое направление: **Presentation → Application → Adapter**.
+
+- `src/index.mjs` импортирует `serve` из `@hono/node-server`, `httpApp`
+  и `telegramApiClient`; больше ничего;
+- `presentation/http-app.mjs` импортирует `telegramWebhookRouter`;
+- `presentation/telegram-webhook-router.mjs` импортирует `echoMessageUseCase`
+  и `TELEGRAM_WEBHOOK_SECRET` из `token.mjs`;
+- `echoMessageUseCase` импортирует только `telegramApiClient`;
+- `telegramApiClient` не импортирует ничего из слоёв (только `BOT_TOKEN`
+  и `TELEGRAM_WEBHOOK_SECRET` из `../../token.mjs`);
+- Application не знает про Presentation, Adapter не знает ни про Application,
+  ни про Presentation;
+- создание и связывание объектов — только в `src/index.mjs`.
+
+Текущее отклонение: Presentation импортирует `token.mjs` напрямую. По-хорошему
+секрет должен приходить в роутер параметром из `index.mjs`, чтобы Presentation
+не зависел от файла конфигурации.
+
+Это осознанно трёхслойная архитектура, а не чистая: портов/интерфейсов и DI нет,
+границы держатся на нескольких объектах и дисциплине импортов. Если проект
+вырастет, инверсию зависимостей можно вводить постепенно (передавать секрет,
+адаптер и `logger` параметрами), не ломая текущие контракты.
+
+## Контракты слоёв
+
+### Adapter — `telegramApiClient`
+
+- `getUpdates(offset) -> Promise<Array<{ updateId, chatId, text }>>`
+  - оставлен для polling-режима, в текущем вебхук-сценарии **не вызывается**;
+  - `text === null` у не-текстовых апдейтов (стикер, фото и т.п.);
+- `sendMessage(chatId, text) -> Promise<{ messageId }>`
+  - тело запроса — `{ chat_id, text }`;
+- `setWebhook(webhookUrl) -> Promise<object | undefined>`
+  - URL используется **как есть**: путь `/telegram/webhook` должен быть уже
+    включён вызывающей стороной (`src/index.mjs`);
+  - если `webhookUrl` не задан — пишет в консоль и возвращает `undefined`;
+  - отправляет `{ url, secret_token: TELEGRAM_WEBHOOK_SECRET }`;
+  - пишет в консоль «webhook registered» до проверки ответа;
+  - возвращает разобранный JSON ответа Telegram, не проверяя `ok`;
+  - при ошибке сети или разборе ответа пишет в консоль и возвращает `undefined`.
+- `baseUrl` собирается из `BOT_TOKEN` внутри модуля.
+
+Правила адаптера:
+
+- наружу выходит только DTO; `update.message.*`, `ok`, `result` не покидают
+  адаптер (исключение — `setWebhook`, который отдаёт сырой ответ как есть);
+- токен живёт только внутри модуля (`baseUrl`), в интерфейсе не фигурирует —
+  поэтому методы вида `describe()` для логов не нужны;
+- новый вызов Telegram API добавляется методом адаптера, а не `fetch`-ем
+  в другом слое;
+- `getUpdates`/`sendMessage` бросают `Error` с методом и описанием
+  (`Telegram API: sendMessage - ...`) при не-JSON ответе или `!data.ok`.
+
+### Application — `echoMessageUseCase`
+
+- `execute({ chatId, text }) -> null`: отправка планируется таймером
+  `replyDelayMs` (5000 мс)
+  - полный `update` НЕ передаётся: use case получает только то, что ему нужно;
+  - если `text` пустой/отсутствует — возвращает `null` и ничего не отправляет;
+  - сам вызывает `telegramApiClient.sendMessage(...)`: сценарий «решить
+    и отправить» принадлежит прикладному слою, презентация его не дублирует;
+  - ответ уходит не сразу: через `replyDelayMs` после получения, чтобы запрос
+    вебхука не ждал отправки.
+
+Правила use case:
+
+- никакого HTTP и `console`; таймер допустим только для `replyDelayMs`;
+  знание про структуру апдейта тоже запрещено;
+- параметры — плоские значения (`chatId`, `text`), а не сущности транспорта;
+- возвращаемое значение всегда `null`: результат сценария (отправка) придёт
+  позже по таймеру;
+- ошибку отложенной отправки гасит сам (`.catch(() => {})`): запрос вебхука её
+  уже не ждёт.
+
+### Presentation — `httpApp` и `telegramWebhookRouter`
+
+`presentation/http-app.mjs`:
+
+- `httpApp = new Hono()`;
+- `httpApp.route("/telegram", telegramWebhookRouter)` — роутер получает префикс
+  `/telegram`;
+- `notFound` — `404 { message: "Not Found ☕️", code: "404" }`.
+
+`presentation/telegram-webhook-router.mjs`:
+
+- `telegramWebhookRouter = new Hono()`;
+- `POST /webhook` (в составе `httpApp` — `POST /telegram/webhook`):
+  1. если заголовок `X-Telegram-Bot-Api-Secret-Token` не равен
+     `TELEGRAM_WEBHOOK_SECRET` — `401 { message: "Unauthorized" }`;
+  2. `await c.req.json()` без `try/catch`;
+  3. `await echoMessageUseCase.execute({ chatId: update.message.chat.id,
+     text: update.message.text })` — без проверки формы апдейта;
+  4. ответ `200 {}`.
+
+Правила Presentation:
+
+- маршрут и проверка секрета — здесь; бизнес-решение «что ответить» —
+  в use case;
+- к Telegram обращается только через адаптер (`setWebhook` в `index.mjs`)
+  и через use case (`execute`), своего `fetch` не содержит;
+- Presentation не должен создавать конфигурацию сам: секрет — параметр,
+  а не прямой импорт `token.mjs` (текущий код это правило нарушает);
+- `await` на вызове use case остаётся, но он возвращает управление сразу:
+  отправка идёт по таймеру use case, поэтому запрос вебхука не блокируется.
+
+### Composition root — `src/index.mjs`
+
+1. `PORT = Number(process.env.PORT ?? 3002)`;
+2. `webhookUrl = "<АДРЕС_ТУННЕЛЯ>" + "/telegram/webhook"` — плейсхолдер,
+   который нужно заменить на реальный HTTPS-адрес туннеля;
+3. `serve({ fetch: httpApp.fetch, port: PORT }, callback)` из
+   `@hono/node-server`;
+4. в колбэке старта: лог порта, `telegramApiClient.setWebhook(webhookUrl)`,
+   лог результата;
+5. секрет и `logger` в Presentation не передаются: секрет роутер импортирует
+   сам, а логирование идёт через `console` в `index.mjs` и адаптере.
+
+## Поток обработки апдейта
+
+```
+Telegram Bot API
+  -> POST /telegram/webhook                       // http-app.mjs + router
+       -> проверка X-Telegram-Bot-Api-Secret-Token -> 401 при несовпадении
+       -> c.req.json()
+       -> echoMessageUseCase.execute({ chatId, text })   // Application
+            -> через replyDelayMs -> telegramApiClient.sendMessage(chatId, text)
+       -> 200 {}
+```
+
+## Вебхук: доставка и подтверждение
+
+- Telegram считает апдейт доставленным после `200 OK`; при ошибке, `5xx`
+  или таймауте он повторит запрос — возможны дубликаты эха;
+- `update_id` не сохраняется, `offset` не используется, идемпотентности нет;
+- апдейт без `message` (`edited_message`, `channel_post` и т.п.) приводит
+  к исключению при чтении `update.message.chat.id` → `500` → бесконечные
+  повторы от Telegram;
+- апдейт с `message` без `text` безопасен: в use case сработает `if (!text)`,
+  ответа не будет;
+- `setWebhook` вызывается на каждом старте; URL сейчас — плейсхолдер
+  «АДРЕС_ТУННЕЛЯ», поэтому до замены вебхук не зарегистрируется;
+- адаптер не добавляет `/telegram/webhook` к URL: путь уже входит в `webhookUrl`;
+- вебхук и `getUpdates` взаимоисключающие: пока зарегистрирован вебхук,
+  `getUpdates` вернёт ошибку. Для возврата к polling нужно снять вебхук
+  (`deleteWebhook`) и вернуть цикл опроса;
+- публичный URL должен быть HTTPS и живым на момент доставки.
+
+## Ошибки
+
+- адаптер бросает `Error` с методом и описанием в `getUpdates`/`sendMessage`;
+- `setWebhook` ошибки не бросает: пишет в консоль и возвращает `undefined`;
+  успех логируется до проверки ответа, `data.ok` не проверяется;
+- роутер не оборачивает `c.req.json()` и чтение `update.message.*` в `try/catch`:
+  битый JSON или апдейт другой формы дают `500`, после чего Telegram повторит
+  доставку;
+- несовпадение secret-token даёт `401` — Telegram будет повторять запрос;
+- отложенная отправка в use case гасит ошибку (`.catch(() => {})`) — диагностики
+  по ней сейчас нет;
+- не глотать ошибку молча в новых слоях: если понадобится диагностика, добавлять
+  явный порт (`onError`/`logger`), а не `console` внутри слоёв.
+
+## Логирование
+
+- `src/index.mjs` логирует порт и результат `setWebhook` через `console`;
+- адаптер в `setWebhook` пишет в `console.log`/`console.error` напрямую —
+  это известное расхождение с правилом «в слоях нет `console`»;
+- роутер и use case не логируют;
+- параметра `logger` в коде сейчас нет; при доработке его нужно принимать
+  в `index.mjs` и передавать в Presentation, а адаптеру — `logger`/`onError`.
+
+## Конфигурация и запуск
+
+- `token.mjs` лежит в корне репозитория и экспортирует `BOT_TOKEN`
+  и `TELEGRAM_WEBHOOK_SECRET`; импортируют его адаптер (оба значения)
+  и роутер (`TELEGRAM_WEBHOOK_SECRET`);
+- секреты закоммичены в git — для продакшена их нужно вынести в переменные
+  окружения и убрать из репозитория;
+- порт: `PORT` из окружения, по умолчанию `3002`;
+- `webhookUrl` — плейсхолдер в `src/index.mjs`; правильнее брать из окружения;
+- `npm run dev` — `node --watch src/index.mjs`, `npm start` — `node src/index.mjs`;
+- корневой `README.md` устарел: в нём указан порт `3000`;
+- `tsconfig.json` и `typescript`/`tsx` в devDependencies есть, но TS-исходников
+  нет и сборка не используется: весь код — ESM `.mjs`.
+
+## Известные расхождения (что подтянуть при рефакторинге)
+
+1. `telegram-webhook-router.mjs` импортирует `token.mjs` — Presentation знает
+   про файл конфигурации; секрет должен приходить параметром из `index.mjs`.
+2. Presentation читает `update.message.*` — знание о транспорте протекло из
+   адаптера; идеал — адаптер/схема отдаёт DTO, а маршрут работает с ним.
+3. Нет валидации тела: битый JSON и апдейт без `message` дают `500` вместо
+   `400`; не-текстовые апдейты без `message` зацикливают повторы Telegram.
+4. `console.*` в `index.mjs` и адаптере; параметра `logger` нет.
+5. `getUpdates` — мёртвый код в вебхук-режиме; либо удалить, либо явно
+   документировать как альтернативный режим.
+6. `setWebhook` не проверяет `data.ok`, логирует успех заранее (до разбора
+   ответа) и возвращает сырой JSON вместо DTO.
+7. `webhookUrl` — плейсхолдер «АДРЕС_ТУННЕЛЯ», секреты закоммичены; корневой
+   `README.md` всё ещё говорит про порт `3000`.
+8. Тестов нет, тестовый раннер не настроен.
+
+## Как добавлять функциональность (чек-лист)
+
+1. Новое правило ответа → новый use case-объект в `src/application/`,
+   метод принимает только нужные значения (например, `{ chatId, text }`).
+2. Новый вызов Telegram → новый метод `telegramApiClient` с DTO наружу.
+3. Новый маршрут или изменение валидации вебхука →
+   `src/presentation/telegram-webhook-router.mjs` (или `http-app.mjs`);
+   бизнес-решения туда не переносить.
+4. Конфигурация, связывание и запуск → `src/index.mjs`.
+5. Проверить: нет ли в Application/Presentation прямых `fetch`, нет ли `console`
+   в слоях, нет ли импортов Presentation из нижних слоёв и `token.mjs` вне
+   адаптера/`index.mjs`.
+
+## Тестирование
+
+- тестового раннера и тестов в репозитории сейчас нет (`package.json` не содержит
+  `test`-скрипта); при добавлении подойдёт встроенный `node:test` + `node:assert`;
+- модули импортируются напрямую
+  (`import ... from "../src/application/echo-message-use-case.mjs"`);
+- сеть подменяется до импорта: `globalThis.fetch = fakeFetch`,
+  фейк отвечает `Response.json({ ok: true, result: ... })`;
+- маршрут удобно проверять через `app.request(...)` у `httpApp`, без реального
+  порта, с заголовком `X-Telegram-Bot-Api-Secret-Token`;
+- обязательные сценарии:
+  - `POST /telegram/webhook` без/с неверным secret-token → `401`;
+  - текстовый апдейт → `200 {}`, вызван `execute({ chatId, text })`;
+  - апдейт с `message` без `text` → `200`, `sendMessage` не вызывается;
+  - битый JSON и апдейт без `message` — зафиксировать текущее поведение (`500`);
+  - маппинг `getUpdates` в DTO (включая `text: null`);
+  - `sendMessage`: тело запроса `{ chat_id, text }`, возвращённый `messageId`;
+  - `setWebhook`: URL отправляется как есть, в теле есть `secret_token`;
+  - отложенный ответ: сразу после `execute` запроса нет, через `replyDelayMs` —
+    есть (в тесте `replyDelayMs` можно уменьшить).
+
+## Соглашения кода
+
+- ESM, `.mjs`, Node 22+ (`fetch`, `Response.json`), без сборки;
+- Hono 4 + `@hono/node-server` 2;
+- все папки проекта — kebab-case (`adapters`, `application`, `presentation`),
+  имена файлов — тоже kebab-case (`telegram-webhook-router.mjs`);
+  новые папки и файлы создаём только в этом стиле;
+- объекты экспортируются как `const` с camelCase-именем и названием слоя
+  (`telegramApiClient`, `echoMessageUseCase`, `httpApp`, `telegramWebhookRouter`);
+- отступ 4 пробела (в `src/index.mjs` сейчас 2 — выравнивать при правках),
+  комментарии на русском, LF, UTF-8 без BOM;
+- токен берётся из `token.mjs` в корне репозитория и импортируется только
+  адаптером; секрет вебхука — адаптером и (пока) роутером.
+
+## История решений (чтобы не откатывать назад)
+
+- polling заменён на вебхук: `telegramPollingServer` удалён, `getUpdates` остался
+  в адаптере неиспользуемым;
+- слои переехали в `src/` (`src/adapters`, `src/application`, `src/presentation`),
+  `index.mjs` — в `src/index.mjs`;
+- Presentation разбит на `http-app.mjs` (Hono-экземпляр и `notFound`) и
+  `telegram-webhook-router.mjs` (маршрут `/webhook` под префиксом `/telegram`);
+  прежние `presentation/app.mjs` с `createApp`/`startApp` удалены;
+- `index.mjs` сам вызывает `serve()` и регистрирует вебхук; параметры
+  `secret`/`logger` в Presentation больше не передаются — отсюда прямые
+  импорты `token.mjs` и `console` в слоях;
+- метод адаптера переименован в `setWebhook` и больше не добавляет
+  `/telegram/webhook` к URL — путь передаёт `index.mjs`;
+- порт по умолчанию изменён с `3000` на `3002`;
+- URL вебхука стал плейсхолдером «АДРЕС_ТУННЕЛЯ» вместо захардкоженного
+  адреса туннеля;
+- `token.mjs` переехал в корень репозитория, добавлен `TELEGRAM_WEBHOOK_SECRET`
+  для проверки заголовка вебхука;
+- добавлены C4-диаграммы в `docs/c4/`;
+- эхо-логика сначала жила в Presentation, затем перенесена в `echoMessageUseCase`
+  вместе с отправкой: сценарий принадлежит прикладному слою;
+- зеркальный ответ (переворот текста) делался и удалён — текущее правило: эхо;
+- `buildReply` заменён на `execute({ chatId, text })`, чтобы use case не зависел
+  от формы апдейта;
+- `describe()` удалён вместе с логированием в консоль: адаптер не светит токен
+  и не обслуживает нужды Presentation;
+- лог-методы Presentation (`logStarted`, `logUpdate`, `logError`) удалены;
+- папки слоёв переименованы в kebab-case (`adapters`, `application`, `presentation`)
+  — это правило для всех будущих папок;
+- ответ стал отложенным: `echoMessageUseCase.replyDelayMs = 5000`; отправка
+  планируется таймером, запрос вебхука не блокируется.

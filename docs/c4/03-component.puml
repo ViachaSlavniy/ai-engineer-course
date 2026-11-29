@@ -1,0 +1,45 @@
+@startuml 03-component
+!include <C4/C4_Component>
+
+title C4 — Уровень 3: Компоненты контейнера «Hono HTTP-приложение»
+
+Container_Boundary(app, "Hono HTTP-приложение (один процесс Node.js)") {
+    Component(index, "index.mjs", "Точка входа / composition root", "Читает PORT (по умолчанию 3002), собирает webhookUrl, вызывает serve({ fetch: httpApp.fetch, port }), при старте регистрирует вебхук через telegramApiClient.setWebhook() и логирует результат в console")
+
+    Component(httpApp, "presentation/http-app.mjs", "Presentation: Hono-приложение", "Создаёт httpApp, монтирует telegramWebhookRouter по пути /telegram, задаёт notFound: 404 { message, code }")
+
+    Component(router, "presentation/telegram-webhook-router.mjs", "Presentation: маршрут вебхука", "POST /webhook (в составе httpApp — POST /telegram/webhook): сверяет X-Telegram-Bot-Api-Secret-Token с TELEGRAM_WEBHOOK_SECRET (иначе 401), читает JSON, вызывает execute({ chatId, text }), отвечает 200 {}")
+
+    Component(usecase, "application/echo-message-use-case.mjs", "Application: use case", "execute({ chatId, text }): пустой текст игнорирует, иначе планирует sendMessage через replyDelayMs = 5000 мс. Всегда возвращает null")
+
+    Component(adapter, "adapters/telegram-api-client.mjs", "Adapter: Telegram API client", "getUpdates(), sendMessage(), setWebhook(). Единственный слой, знающий HTTP, URL и формат ответов Telegram; наружу отдаёт DTO")
+}
+
+Component(config, "token.mjs", "Конфигурация (корень репозитория)", "BOT_TOKEN и TELEGRAM_WEBHOOK_SECRET")
+
+System_Ext(telegram, "Telegram Bot API", "api.telegram.org")
+
+Rel(index, httpApp, "serve({ fetch: httpApp.fetch, port })")
+Rel(index, adapter, "setWebhook(webhookUrl) при старте")
+Rel(httpApp, router, "route('/telegram', ...)")
+Rel(router, usecase, "execute({ chatId, text })")
+Rel(router, config, "читает TELEGRAM_WEBHOOK_SECRET")
+Rel(usecase, adapter, "sendMessage(chatId, text) через 5 с")
+Rel(adapter, config, "читает BOT_TOKEN и TELEGRAM_WEBHOOK_SECRET")
+Rel(adapter, telegram, "HTTPS / JSON")
+Rel(telegram, httpApp, "POST /telegram/webhook", "HTTPS + secret-token")
+
+note right of adapter
+  getUpdates() оставлен для polling-режима
+  и в текущем вебхук-сценарии не вызывается.
+end note
+
+note bottom of router
+  Роутер импортирует TELEGRAM_WEBHOOK_SECRET напрямую
+  из token.mjs — секрет не передаётся параметром.
+  update.message.* читается без проверки: апдейт без message
+  (edited_message, channel_post и т.п.) даст 500.
+end note
+
+SHOW_LEGEND()
+@enduml
