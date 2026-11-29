@@ -10,19 +10,19 @@ Container_Boundary(app, "Hono HTTP-приложение (один процесс
 
     Component(webhookRouter, "presentation/telegram-webhook-router.mjs", "Presentation: маршрут вебхука", "POST /webhook (в составе httpApp — POST /telegram/webhook): сверяет X-Telegram-Bot-Api-Secret-Token с TELEGRAM_WEBHOOK_SECRET (иначе 401), читает JSON, вызывает telegramMessagesRouter.route({ chatId, text }), отвечает 200 {}")
 
-    Component(messagesRouter, "presentation/telegram-messages-router.mjs", "Presentation: диспетчер команд", "route({ chatId, text }): /start (включая /start@bot) -> startMessageUseCase, /joke (включая /joke@bot) -> showJokeUseCase, /help (включая /help@bot) -> showCommandsUseCase, остальной текст -> echoMessageUseCase. Не читает update.* и не делает HTTP")
+    Component(messagesRouter, "presentation/telegram-messages-router.mjs", "Presentation: диспетчер команд", "route({ chatId, text }): берёт первое слово как команду и остальные как аргументы; /start (включая /start@bot) -> startMessageUseCase, /joke [категория] (включая /joke@bot) -> showJokeUseCase с category = args[0], /help (включая /help@bot) -> showCommandsUseCase, остальной текст -> echoMessageUseCase. Не читает update.* и не делает HTTP")
 
     Component(startUsecase, "application/start-message-use-case.mjs", "Application: команда /start", "execute({ chatId }): сразу отправляет приветствие GREETING_TEXT через sendMessage, всегда возвращает null")
 
-    Component(jokeUsecase, "application/show-joke-use-case.mjs", "Application: команда /joke", "execute({ chatId }): получает шутку через jokeApiClient.getRandomJoke() и сразу отправляет её через sendMessage; при сбое jokeapi.dev (сеть, не-JSON, error: true, пустой текст) отправляет FALLBACK_TEXT, а не 500; всегда возвращает null")
+    Component(jokeUsecase, "application/show-joke-use-case.mjs", "Application: команда /joke", "execute({ chatId, category }): категория из второго слова команды сверяется с jokeApiClient.categories без учёта регистра; нет категории -> Any; неизвестная -> ответ «Шуток с такой категорией нет» без запроса к API; иначе получает шутку через getRandomJoke(category) и сразу отправляет её; при сбое API отправляет FALLBACK_TEXT, а не 500; всегда возвращает null")
 
-    Component(commandsUsecase, "application/show-commands-use-case.mjs", "Application: команда /help", "execute({ chatId }): сразу отправляет статический список команд из COMMANDS_TEXT через sendMessage, всегда возвращает null")
+    Component(commandsUsecase, "application/show-commands-use-case.mjs", "Application: команда /help", "execute({ chatId }): сразу отправляет COMMANDS_TEXT — список команд и категорий шуток (категории берутся из jokeApiClient.categories), всегда возвращает null")
 
     Component(echoUsecase, "application/echo-message-use-case.mjs", "Application: эхо", "execute({ chatId, text }): пустой текст игнорирует, иначе планирует sendMessage через replyDelayMs = 5000 мс. Всегда возвращает null")
 
     Component(adapter, "adapters/telegram-api-client.mjs", "Adapter: Telegram API client", "getUpdates(), sendMessage(), setWebhook(). Единственный слой, знающий HTTP, URL и формат ответов Telegram; наружу отдаёт DTO")
 
-    Component(jokeAdapter, "adapters/joke-api-client.mjs", "Adapter: Joke API client", "getRandomJoke(): GET https://v2.jokeapi.dev/joke/Any?safe-mode, сводит single и twopart к DTO { text }; ключ не нужен")
+    Component(jokeAdapter, "adapters/joke-api-client.mjs", "Adapter: Joke API client", "getRandomJoke(category = 'Any'): GET https://v2.jokeapi.dev/joke/<category>?safe-mode, сводит single и twopart к DTO { text }; публикует список categories (Programming, Miscellaneous, Dark, Pun, Spooky, Christmas); ключ не нужен")
 }
 
 Component(config, "token.mjs", "Конфигурация (корень репозитория)", "BOT_TOKEN и TELEGRAM_WEBHOOK_SECRET")
@@ -35,12 +35,13 @@ Rel(index, adapter, "setWebhook(webhookUrl) при старте")
 Rel(httpApp, webhookRouter, "route('/telegram', ...)")
 Rel(webhookRouter, messagesRouter, "route({ chatId, text })")
 Rel(messagesRouter, startUsecase, "execute({ chatId }) для /start")
-Rel(messagesRouter, jokeUsecase, "execute({ chatId }) для /joke")
+Rel(messagesRouter, jokeUsecase, "execute({ chatId, category }) для /joke")
 Rel(messagesRouter, commandsUsecase, "execute({ chatId }) для /help")
 Rel(messagesRouter, echoUsecase, "execute({ chatId, text }) для остального текста")
 Rel(webhookRouter, config, "читает TELEGRAM_WEBHOOK_SECRET")
 Rel(startUsecase, adapter, "sendMessage(chatId, GREETING_TEXT) сразу")
-Rel(jokeUsecase, jokeAdapter, "getRandomJoke()")
+Rel(commandsUsecase, jokeAdapter, "categories для списка в /help")
+Rel(jokeUsecase, jokeAdapter, "getRandomJoke(category)")
 Rel(jokeUsecase, adapter, "sendMessage(chatId, text) сразу")
 Rel(commandsUsecase, adapter, "sendMessage(chatId, COMMANDS_TEXT) сразу")
 Rel(echoUsecase, adapter, "sendMessage(chatId, text) через 5 с")

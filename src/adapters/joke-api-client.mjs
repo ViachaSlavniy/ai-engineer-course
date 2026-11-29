@@ -5,17 +5,33 @@
 // type/setup/delivery.
 // ---------------------------------------------------------------------
 
+// Категории, которые поддерживает jokeapi.dev. Список — часть контракта
+// внешнего API, поэтому живёт в адаптере; Presentation его не знает.
+const CATEGORIES = [
+    "Programming",
+    "Miscellaneous",
+    "Dark",
+    "Pun",
+    "Spooky",
+    "Christmas",
+];
+
 export const jokeApiClient = {
     // safe-mode отсекает шутки для взрослых; language не задаём — по
     // умолчанию API отвечает на английском.
-    baseUrl: "https://v2.jokeapi.dev/joke/Any?safe-mode",
+    // Категория подставляется в путь: /joke/<category>?safe-mode.
+    baseUrl: "https://v2.jokeapi.dev/joke",
+    categories: CATEGORIES,
 
     // jokeapi.dev отдаёт одну шутку двух форм:
     // single -> { type: "single", joke };
     // twopart -> { type: "twopart", setup, delivery }.
     // Наружу обе формы становятся одним текстом.
-    async getRandomJoke() {
-        const response = await fetch(this.baseUrl);
+    async getRandomJoke(category = "Any") {
+        // Категорию присылают уже канонической (см. categories);
+        // encodeURIComponent страхует путь от неожиданных символов.
+        const url = `${this.baseUrl}/${encodeURIComponent(category)}?safe-mode`;
+        const response = await fetch(url);
 
         let data;
 

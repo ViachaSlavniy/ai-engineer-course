@@ -1,3 +1,4 @@
+import { jokeApiClient } from "../adapters/joke-api-client.mjs";
 import { telegramApiClient } from "../adapters/telegram-api-client.mjs";
 
 // ---------------------------------------------------------------------
@@ -8,12 +9,16 @@ import { telegramApiClient } from "../adapters/telegram-api-client.mjs";
 
 // Единственное место, где перечислены команды бота: добавили команду —
 // дописали строку здесь, и она сразу попадёт в ответ на /help.
+// Категории не дублируем: берём их из адаптера, он знает контракт API.
 const COMMANDS_TEXT = [
     "Доступные команды:",
     "",
     "/start — приветствие",
-    "/joke — случайная шутка",
+    "/joke [категория] — случайная шутка",
     "/help — список команд",
+    "",
+    `Категории шуток: ${jokeApiClient.categories.join(", ")}`,
+    "Например: /joke Pun",
 ].join("\n");
 
 export const showCommandsUseCase = {

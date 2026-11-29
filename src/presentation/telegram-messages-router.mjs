@@ -6,8 +6,8 @@ import { startMessageUseCase } from "../application/start-message-use-case.mjs";
 // ---------------------------------------------------------------------
 // PRESENTATION: Telegram messages router
 // Разбирает текст сообщения и выбирает use case по команде.
-// /start -> приветствие, /joke -> шутка, /help -> список команд,
-// остальной текст -> эхо.
+// /start -> приветствие, /joke [категория] -> шутка, /help -> список
+// команд, остальной текст -> эхо.
 // ---------------------------------------------------------------------
 
 const START_COMMAND = "/start";
@@ -19,14 +19,15 @@ export const telegramMessagesRouter = {
         if (typeof text !== "string") return null;
 
         // В группах команда может приходить как /start@bot_name.
-        const [rawCommand] = text.trim().split(/\s+/);
+        // Аргументы после команды передаём как есть: /joke Pun -> "Pun".
+        const [rawCommand, ...args] = text.trim().split(/\s+/);
         const command = rawCommand.split("@")[0].toLowerCase();
 
         switch (command) {
             case START_COMMAND:
                 return startMessageUseCase.execute({ chatId });
             case JOKE_COMMAND:
-                return showJokeUseCase.execute({ chatId });
+                return showJokeUseCase.execute({ chatId, category: args[0] });
             case HELP_COMMAND:
                 return showCommandsUseCase.execute({ chatId });
             default:

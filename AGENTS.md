@@ -15,13 +15,13 @@
 | `src/index.mjs` | composition root: читает `PORT`, поднимает сервер, задаёт `webhookUrl`, регистрирует вебхук |
 | `src/presentation/http-app.mjs` | Hono-приложение: монтирует роутер по `/telegram`, задаёт `notFound` |
 | `src/presentation/telegram-webhook-router.mjs` | маршрут `POST /telegram/webhook`: проверка секрета, разбор апдейта, передача в диспетчер |
-| `src/presentation/telegram-messages-router.mjs` | выбор use case по команде: `/start` → приветствие, `/joke` → шутка, `/help` → список команд, остальной текст → эхо |
+| `src/presentation/telegram-messages-router.mjs` | выбор use case по команде: `/start` → приветствие, `/joke [категория]` → шутка, `/help` → список команд, остальной текст → эхо |
 | `src/application/echo-message-use-case.mjs` | Application: сценарий «ответить тем же текстом» с задержкой |
 | `src/application/start-message-use-case.mjs` | Application: сценарий команды `/start` — приветствие без задержки |
-| `src/application/show-joke-use-case.mjs` | Application: сценарий команды `/joke` — шутка из внешнего API без задержки |
-| `src/application/show-commands-use-case.mjs` | Application: сценарий команды `/help` — список команд бота без задержки |
+| `src/application/show-joke-use-case.mjs` | Application: сценарий команды `/joke` — шутка в категории или `Any`, без задержки |
+| `src/application/show-commands-use-case.mjs` | Application: сценарий команды `/help` — список команд и категорий без задержки |
 | `src/adapters/telegram-api-client.mjs` | Adapter: HTTP к Telegram API, маппинг ответов в DTO, регистрация вебхука |
-| `src/adapters/joke-api-client.mjs` | Adapter: HTTP к jokeapi.dev, маппинг single/twopart в `{ text }` |
+| `src/adapters/joke-api-client.mjs` | Adapter: HTTP к jokeapi.dev, список категорий, маппинг single/twopart в `{ text }` |
 | `token.mjs` | конфигурация в корне репозитория: `BOT_TOKEN`, `TELEGRAM_WEBHOOK_SECRET` |
 | `docs/c4/*.puml` | C4-диаграммы (контекст, контейнеры, компоненты, развёртывание) |
 | `package.json` | скрипты `dev` (`node --watch src/index.mjs`) и `start`, зависимости Hono |
@@ -42,8 +42,8 @@
 | Presentation | `src/presentation/telegram-messages-router.mjs` | `telegramMessagesRouter` | разбор команды и выбор use case |
 | Application | `src/application/echo-message-use-case.mjs` | `echoMessageUseCase` | решение «кому и что ответить», отложенная отправка через `replyDelayMs` |
 | Application | `src/application/start-message-use-case.mjs` | `startMessageUseCase` | приветствие на `/start`, отправка сразу |
-| Application | `src/application/show-joke-use-case.mjs` | `showJokeUseCase` | шутка на `/joke`: `jokeApiClient.getRandomJoke()` + отправка сразу |
-| Application | `src/application/show-commands-use-case.mjs` | `showCommandsUseCase` | список команд на `/help`, отправка сразу |
+| Application | `src/application/show-joke-use-case.mjs` | `showJokeUseCase` | шутка на `/joke`: категория из аргумента или `Any`, `jokeApiClient.getRandomJoke()` + отправка сразу |
+| Application | `src/application/show-commands-use-case.mjs` | `showCommandsUseCase` | список команд и категорий на `/help`, отправка сразу |
 | Adapter | `src/adapters/telegram-api-client.mjs` | `telegramApiClient` | HTTP к Telegram API, маппинг ответов в DTO, `setWebhook` |
 | Adapter | `src/adapters/joke-api-client.mjs` | `jokeApiClient` | HTTP к jokeapi.dev, маппинг ответа в `{ text }`, без токена |
 
@@ -110,9 +110,15 @@
 
 ### Adapter — `jokeApiClient`
 
-- `baseUrl = "https://v2.jokeapi.dev/joke/Any?safe-mode"` — прописан в модуле,
-  ключ не нужен, `safe-mode` отсекает шутки для взрослых;
-- `getRandomJoke() -> Promise<{ text }>`
+- `baseUrl = "https://v2.jokeapi.dev/joke"` — хост в модуле, ключ не нужен;
+- `categories = ["Programming", "Miscellaneous", "Dark", "Pun", "Spooky", "Christmas"]`
+  — канонический список категорий jokeapi.dev, это контракт внешнего API,
+  поэтому он живёт в адаптере, а не в Presentation;
+- `getRandomJoke(category = "Any") -> Promise<{ text }>`
+  - URL собирается из категории: `/joke/<category>?safe-mode`,
+    `encodeURIComponent` страхует путь; `safe-mode` отсекает шутки для взрослых;
+  - категорию присылают уже канонической: сопоставление с `categories`
+    и обработка неизвестной категории — в `showJokeUseCase`;
   - запрос `GET` без тела и без заголовков: jokeapi.dev отвечает JSON по
     умолчанию, язык — английский (параметр `language` не передаём);
   - `type: "single"` → `text = joke`;
@@ -162,10 +168,17 @@
 
 ### Application — `showJokeUseCase`
 
-- `execute({ chatId }) -> null`: получает шутку и сразу отправляет её;
-  - параметр только `chatId`: use case не знает про `text` и про структуру
-    апдейта;
-  - если `chatId` отсутствует — возвращает `null` и ничего не отправляет;
+- `execute({ chatId, category }) -> null`: получает шутку и сразу отправляет её;
+  - `category` — необязательный аргумент команды (второе слово после `/joke`):
+    `"/joke Pun"` → `"Pun"`; приходит строкой как есть, проверка — здесь;
+  - пустая/отсутствующая категория → `"Any"` (шутка из любой категории);
+    явное `any`/`ANY` — то же самое;
+  - сопоставление с `jokeApiClient.categories` без учёта регистра:
+    `"pun"` → `"Pun"`, `"CHRISTMAS"` → `"Christmas"`;
+  - **неизвестная категория** → сразу отправляет
+    `«Шуток с категорией «<ввод>» нет. Доступные категории: …»`
+    со списком из адаптера и не обращается к jokeapi.dev;
+  - `chatId` нет — возвращает `null` и ничего не отправляет;
   - задержки нет: шутка — ответ на команду, а не эхо;
   - **сбой jokeapi.dev не превращается в `500`**: ошибка сети, не-JSON ответ,
     `data.error === true` или пустой текст перехватываются в `try/catch`,
@@ -186,8 +199,11 @@
   - если `chatId` отсутствует — возвращает `null` и ничего не отправляет;
   - текст списка — константа `COMMANDS_TEXT` внутри модуля; это единственное
     место, где перечислены команды бота;
-  - формат: заголовок «Доступные команды:», пустая строка и по строке
-    на команду (`/start`, `/joke`, `/help`) с описанием;
+  - формат: заголовок «Доступные команды:», пустая строка, по строке на команду
+    (`/start`, `/joke [категория]`, `/help`) с описанием, затем список
+    категорий и пример `/joke Pun`;
+  - категории не дублируются: строка собирается из `jokeApiClient.categories`,
+    поэтому список всегда совпадает с тем, что принимает use case;
   - задержки нет: список — ответ на команду, а не эхо; это статический текст,
     внешний API не вызывается;
   - ошибку отправки не гасит: она уходит в Presentation, вебхук вернёт `500`
@@ -219,8 +235,13 @@
 - если `text` не строка — возвращает `null`;
 - команда берётся из первого слова, приводится к нижнему регистру,
   суффикс `@bot_name` отбрасывается (`/start@MyBot` → `/start`);
+- остальные слова после команды — аргументы: `args[0]` уходит вторым
+  параметром только в `/joke`; лишние слова игнорируются;
+- ветвление — `switch (command)` с константами `START_COMMAND`,
+  `JOKE_COMMAND`, `HELP_COMMAND` и `default` для эха;
 - `/start` → `startMessageUseCase.execute({ chatId })`;
-- `/joke` → `showJokeUseCase.execute({ chatId })`;
+- `/joke [категория]` → `showJokeUseCase.execute({ chatId, category: args[0] })`
+  — роутер не проверяет категорию, это делает use case;
 - `/help` → `showCommandsUseCase.execute({ chatId })`;
 - любой другой текст, включая неизвестные команды →
   `echoMessageUseCase.execute({ chatId, text })`;
@@ -261,9 +282,10 @@ Telegram Bot API
        -> telegramMessagesRouter.route({ chatId, text })  // выбор по команде
             -> /start -> startMessageUseCase.execute({ chatId })
                  -> сразу -> telegramApiClient.sendMessage(chatId, GREETING_TEXT)
-            -> /joke -> showJokeUseCase.execute({ chatId })
-                 -> сразу -> jokeApiClient.getRandomJoke()
-                      -> сразу -> telegramApiClient.sendMessage(chatId, text)
+            -> /joke [категория] -> showJokeUseCase.execute({ chatId, category })
+                 -> категория не из списка -> sendMessage(chatId, "Шуток с такой категорией нет…")
+                 -> иначе (нет категории -> Any) -> jokeApiClient.getRandomJoke(category)
+                      -> сразу -> sendMessage(chatId, шутка | FALLBACK_TEXT)
             -> /help -> showCommandsUseCase.execute({ chatId })
                  -> сразу -> telegramApiClient.sendMessage(chatId, COMMANDS_TEXT)
             -> иначе -> echoMessageUseCase.execute({ chatId, text })
@@ -298,6 +320,8 @@ Telegram Bot API
 - правило для внешних API: сбой источника — не повод для `500`; use case сам
   решает, что показать пользователю (у `/joke` — `FALLBACK_TEXT`), и только
   сбой отправки в Telegram даёт `500` и повтор доставки;
+- неизвестная категория — не ошибка: `showJokeUseCase` сам отвечает
+  «Шуток с категорией «…» нет» и не идёт в jokeapi.dev; `500` не возникает;
 - `setWebhook` ошибки не бросает: пишет в консоль и возвращает `undefined`;
   успех логируется до проверки ответа, `data.ok` не проверяется;
 - роутер не оборачивает `c.req.json()` и чтение `update.message.*` в `try/catch`:
@@ -324,7 +348,8 @@ Telegram Bot API
   и `TELEGRAM_WEBHOOK_SECRET`; импортируют его адаптер (оба значения)
   и роутер (`TELEGRAM_WEBHOOK_SECRET`);
 - `jokeApiClient` не требует ключа и переменных окружения: адрес
-  `https://v2.jokeapi.dev/joke/Any?safe-mode` зашит в модуле, язык — английский;
+  `https://v2.jokeapi.dev/joke` зашит в модуле, категория подставляется в путь,
+  язык — английский;
 - секреты закоммичены в git — для продакшена их нужно вынести в переменные
   окружения и убрать из репозитория;
 - порт: `PORT` из окружения, по умолчанию `3002`;
@@ -389,9 +414,16 @@ Telegram Bot API
   - `/start@MyBot` и `/START` → тоже приветствие;
   - `/joke` → `200 {}`, `sendMessage` с текстом шутки уходит сразу;
   - `/joke@MyBot` и `/JOKE` → тоже шутка;
+  - `/joke Pun` → запрос на `/joke/Pun?safe-mode`; `/joke pun` и `/joke PUN`
+    дают тот же путь — регистр не важен;
+  - `/joke@somesBot Christmas` → `/joke/Christmas?safe-mode`;
+  - `/joke music` → `200`, `sendMessage` с «Шуток с категорией «music» нет…»,
+    jokeapi.dev не вызывается;
+  - `/joke` без категории → `/joke/Any?safe-mode`; `/joke any` — тот же путь;
   - `/help` → `200 {}`, `sendMessage` со списком команд уходит сразу;
   - `/help@MyBot` и `/HELP` → тоже список команд;
-  - список команд содержит `/start`, `/joke` и `/help`;
+  - список команд содержит `/start`, `/joke` и `/help`, а также все категории
+    из `jokeApiClient.categories`;
   - неизвестная команда → сейчас уходит в эхо;
   - апдейт с `message` без `text` → `200`, `sendMessage` не вызывается;
   - битый JSON и апдейт без `message` — зафиксировать текущее поведение (`500`);
@@ -400,6 +432,8 @@ Telegram Bot API
   - `setWebhook`: URL отправляется как есть, в теле есть `secret_token`;
   - `getRandomJoke`: `type: "single"` → `{ text: joke }`,
     `type: "twopart"` → `{ text: setup + "\n\n" + delivery }`;
+  - `getRandomJoke("Pun")` → URL `/joke/Pun?safe-mode`,
+    `getRandomJoke()` → `/joke/Any?safe-mode`;
   - `getRandomJoke` при `error: true` бросает `Error` (проверяется адаптер);
   - `/joke` при сбое jokeapi.dev (ошибка сети, не-JSON, `error: true`,
     пустой текст) → `200`, `sendMessage` с `showJokeUseCase.fallbackText`;
@@ -469,4 +503,8 @@ Telegram Bot API
   место перечисления команд, новую команду нужно дописывать туда;
 - сбой jokeapi.dev больше не даёт `500`: `showJokeUseCase` ловит ошибку
   адаптера и отправляет `FALLBACK_TEXT`, вебхук отвечает `200`; сама ошибка
-  при этом не логируется — `logger` в слоях так и не появился.
+  при этом не логируется — `logger` в слоях так и не появился;
+- шутки стали категоризированными: `/joke <категория>` подставляет категорию
+  в путь `/joke/<category>?safe-mode` вместо `Any`; список категорий живёт
+  в `jokeApiClient.categories` (контракт API), а проверка и текст «шуток
+  с такой категорией нет» — в `showJokeUseCase`.
