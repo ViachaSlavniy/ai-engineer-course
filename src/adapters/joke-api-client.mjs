@@ -1,0 +1,43 @@
+// ---------------------------------------------------------------------
+// ADAPTER: Joke API client
+// Единственный, кто знает про HTTP и формат ответов jokeapi.dev.
+// Наружу отдаёт DTO { text }, поэтому остальные слои не видят
+// type/setup/delivery.
+// ---------------------------------------------------------------------
+
+export const jokeApiClient = {
+    // safe-mode отсекает шутки для взрослых; language не задаём — по
+    // умолчанию API отвечает на английском.
+    baseUrl: "https://v2.jokeapi.dev/joke/Any?safe-mode",
+
+    // jokeapi.dev отдаёт одну шутку двух форм:
+    // single -> { type: "single", joke };
+    // twopart -> { type: "twopart", setup, delivery }.
+    // Наружу обе формы становятся одним текстом.
+    async getRandomJoke() {
+        const response = await fetch(this.baseUrl);
+
+        let data;
+
+        try {
+            data = await response.json();
+        } catch {
+            throw new Error(
+                `Joke API: getRandomJoke - не-JSON ответ (HTTP ${response.status})`,
+            );
+        }
+
+        if (data.error) {
+            throw new Error(
+                `Joke API: getRandomJoke - ${data.message} (HTTP ${response.status})`,
+            );
+        }
+
+        const text =
+            data.type === "twopart"
+                ? `${data.setup}\n\n${data.delivery}`
+                : data.joke;
+
+        return { text };
+    },
+};

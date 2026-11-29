@@ -7,7 +7,8 @@ import { telegramApiClient } from "../adapters/telegram-api-client.mjs";
 // ---------------------------------------------------------------------
 
 const GREETING_TEXT =
-    "Привет! Я эхо-бот. Напиши любой текст — и я повторю его через 5 секунд.";
+    "Привет! Я эхо-бот. Напиши любой текст — и я повторю его через 5 секунд. " +
+    "А команда /joke пришлёт случайную шутку.";
 
 export const startMessageUseCase = {
     async execute({ chatId }) {

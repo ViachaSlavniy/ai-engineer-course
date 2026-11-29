@@ -5,7 +5,8 @@
 
 Проект принимает апдейты **по вебхуку** (не polling): Hono-приложение слушает
 порт, Telegram присылает `POST /telegram/webhook`, приложение отвечает эхом
-с задержкой 5 секунд или приветствием на `/start`. Состояния, БД и очередей нет.
+с задержкой 5 секунд, приветствием на `/start` или шуткой с jokeapi.dev
+на `/joke`. Состояния, БД и очередей нет.
 
 ## Состав проекта
 
@@ -14,10 +15,12 @@
 | `src/index.mjs` | composition root: читает `PORT`, поднимает сервер, задаёт `webhookUrl`, регистрирует вебхук |
 | `src/presentation/http-app.mjs` | Hono-приложение: монтирует роутер по `/telegram`, задаёт `notFound` |
 | `src/presentation/telegram-webhook-router.mjs` | маршрут `POST /telegram/webhook`: проверка секрета, разбор апдейта, передача в диспетчер |
-| `src/presentation/telegram-messages-router.mjs` | выбор use case по команде: `/start` → приветствие, остальной текст → эхо |
+| `src/presentation/telegram-messages-router.mjs` | выбор use case по команде: `/start` → приветствие, `/joke` → шутка, остальной текст → эхо |
 | `src/application/echo-message-use-case.mjs` | Application: сценарий «ответить тем же текстом» с задержкой |
 | `src/application/start-message-use-case.mjs` | Application: сценарий команды `/start` — приветствие без задержки |
+| `src/application/show-joke-use-case.mjs` | Application: сценарий команды `/joke` — шутка из внешнего API без задержки |
 | `src/adapters/telegram-api-client.mjs` | Adapter: HTTP к Telegram API, маппинг ответов в DTO, регистрация вебхука |
+| `src/adapters/joke-api-client.mjs` | Adapter: HTTP к jokeapi.dev, маппинг single/twopart в `{ text }` |
 | `token.mjs` | конфигурация в корне репозитория: `BOT_TOKEN`, `TELEGRAM_WEBHOOK_SECRET` |
 | `docs/c4/*.puml` | C4-диаграммы (контекст, контейнеры, компоненты, развёртывание) |
 | `package.json` | скрипты `dev` (`node --watch src/index.mjs`) и `start`, зависимости Hono |
@@ -38,7 +41,9 @@
 | Presentation | `src/presentation/telegram-messages-router.mjs` | `telegramMessagesRouter` | разбор команды и выбор use case |
 | Application | `src/application/echo-message-use-case.mjs` | `echoMessageUseCase` | решение «кому и что ответить», отложенная отправка через `replyDelayMs` |
 | Application | `src/application/start-message-use-case.mjs` | `startMessageUseCase` | приветствие на `/start`, отправка сразу |
+| Application | `src/application/show-joke-use-case.mjs` | `showJokeUseCase` | шутка на `/joke`: `jokeApiClient.getRandomJoke()` + отправка сразу |
 | Adapter | `src/adapters/telegram-api-client.mjs` | `telegramApiClient` | HTTP к Telegram API, маппинг ответов в DTO, `setWebhook` |
+| Adapter | `src/adapters/joke-api-client.mjs` | `jokeApiClient` | HTTP к jokeapi.dev, маппинг ответа в `{ text }`, без токена |
 
 ## Правила зависимостей
 
@@ -49,12 +54,15 @@
 - `presentation/http-app.mjs` импортирует `telegramWebhookRouter`;
 - `presentation/telegram-webhook-router.mjs` импортирует `telegramMessagesRouter`
   и `TELEGRAM_WEBHOOK_SECRET` из `token.mjs`;
-- `presentation/telegram-messages-router.mjs` импортирует `startMessageUseCase`
-  и `echoMessageUseCase`;
+- `presentation/telegram-messages-router.mjs` импортирует `startMessageUseCase`,
+  `showJokeUseCase` и `echoMessageUseCase`;
 - `startMessageUseCase` и `echoMessageUseCase` импортируют только
-  `telegramApiClient`;
+  `telegramApiClient`; `showJokeUseCase` импортирует `jokeApiClient`
+  и `telegramApiClient`;
 - `telegramApiClient` не импортирует ничего из слоёв (только `BOT_TOKEN`
   и `TELEGRAM_WEBHOOK_SECRET` из `../../token.mjs`);
+- `jokeApiClient` не импортирует ничего: ни слоёв, ни `token.mjs` — внешний API
+  не требует ключа;
 - Application не знает про Presentation, Adapter не знает ни про Application,
   ни про Presentation;
 - создание и связывание объектов — только в `src/index.mjs`.
@@ -98,6 +106,23 @@
 - `getUpdates`/`sendMessage` бросают `Error` с методом и описанием
   (`Telegram API: sendMessage - ...`) при не-JSON ответе или `!data.ok`.
 
+### Adapter — `jokeApiClient`
+
+- `baseUrl = "https://v2.jokeapi.dev/joke/Any?safe-mode"` — прописан в модуле,
+  ключ не нужен, `safe-mode` отсекает шутки для взрослых;
+- `getRandomJoke() -> Promise<{ text }>`
+  - запрос `GET` без тела и без заголовков: jokeapi.dev отвечает JSON по
+    умолчанию, язык — английский (параметр `language` не передаём);
+  - `type: "single"` → `text = joke`;
+  - `type: "twopart"` → `text = setup + "\n\n" + delivery` (два абзаца);
+  - наружу уходит только `{ text }`: `type`, `setup`, `delivery`, `flags`, `id`
+    не покидают адаптер;
+  - при не-JSON ответе или `data.error === true` бросает `Error`
+    (`Joke API: getRandomJoke - ...`).
+
+Правила адаптера распространяются и на `jokeApiClient`: только DTO наружу,
+`fetch` — только внутри адаптера, новый вызов внешнего API — новый метод.
+
 ### Application — `echoMessageUseCase`
 
 - `execute({ chatId, text }) -> null`: отправка планируется таймером
@@ -131,6 +156,19 @@
   - ошибку отправки не гасит: она уходит в Presentation, вебхук вернёт `500`
     и Telegram повторит доставку.
 
+### Application — `showJokeUseCase`
+
+- `execute({ chatId }) -> null`: получает шутку и сразу отправляет её;
+  - `const { text } = await jokeApiClient.getRandomJoke();`
+  - `await telegramApiClient.sendMessage(chatId, text);`
+  - параметр только `chatId`: use case не знает про `text` и про структуру
+    апдейта;
+  - если `chatId` отсутствует — возвращает `null` и ничего не отправляет;
+  - задержки нет: шутка — ответ на команду, а не эхо;
+  - ошибку не гасит: сбой jokeapi.dev или Telegram уходит в Presentation,
+    вебхук вернёт `500`, и Telegram повторит доставку (шутка может оказаться
+    дубликатом, идемпотентности нет).
+
 ### Presentation — `httpApp`, роутеры вебхука и сообщений
 
 `presentation/http-app.mjs`:
@@ -158,6 +196,7 @@
 - команда берётся из первого слова, приводится к нижнему регистру,
   суффикс `@bot_name` отбрасывается (`/start@MyBot` → `/start`);
 - `/start` → `startMessageUseCase.execute({ chatId })`;
+- `/joke` → `showJokeUseCase.execute({ chatId })`;
 - любой другой текст, включая неизвестные команды →
   `echoMessageUseCase.execute({ chatId, text })`;
 - получает плоские `chatId`/`text`, не читает `update.*` и не делает HTTP.
@@ -171,8 +210,9 @@
   и через use case (`execute`), своего `fetch` не содержит;
 - Presentation не должен создавать конфигурацию сам: секрет — параметр,
   а не прямой импорт `token.mjs` (текущий код это правило нарушает);
-- `await` на вызове use case остаётся, но он возвращает управление сразу:
-  отправка идёт по таймеру use case, поэтому запрос вебхука не блокируется.
+- `await` на вызове use case остаётся; управление возвращается сразу только
+  у эха (отправка по таймеру). `/start` и `/joke` ждут своей отправки, поэтому
+  запрос вебхука блокируется на время запроса к Telegram и jokeapi.dev.
 
 ### Composition root — `src/index.mjs`
 
@@ -196,6 +236,9 @@ Telegram Bot API
        -> telegramMessagesRouter.route({ chatId, text })  // выбор по команде
             -> /start -> startMessageUseCase.execute({ chatId })
                  -> сразу -> telegramApiClient.sendMessage(chatId, GREETING_TEXT)
+            -> /joke -> showJokeUseCase.execute({ chatId })
+                 -> сразу -> jokeApiClient.getRandomJoke()
+                      -> сразу -> telegramApiClient.sendMessage(chatId, text)
             -> иначе -> echoMessageUseCase.execute({ chatId, text })
                  -> через replyDelayMs -> telegramApiClient.sendMessage(chatId, text)
        -> 200 {}
@@ -222,6 +265,8 @@ Telegram Bot API
 ## Ошибки
 
 - адаптер бросает `Error` с методом и описанием в `getUpdates`/`sendMessage`;
+- `jokeApiClient.getRandomJoke` бросает `Error` при не-JSON ответе и при
+  `data.error === true`; ошибка не гасится и даёт `500` на вебхуке;
 - `setWebhook` ошибки не бросает: пишет в консоль и возвращает `undefined`;
   успех логируется до проверки ответа, `data.ok` не проверяется;
 - роутер не оборачивает `c.req.json()` и чтение `update.message.*` в `try/catch`:
@@ -247,6 +292,8 @@ Telegram Bot API
 - `token.mjs` лежит в корне репозитория и экспортирует `BOT_TOKEN`
   и `TELEGRAM_WEBHOOK_SECRET`; импортируют его адаптер (оба значения)
   и роутер (`TELEGRAM_WEBHOOK_SECRET`);
+- `jokeApiClient` не требует ключа и переменных окружения: адрес
+  `https://v2.jokeapi.dev/joke/Any?safe-mode` зашит в модуле, язык — английский;
 - секреты закоммичены в git — для продакшена их нужно вынести в переменные
   окружения и убрать из репозитория;
 - порт: `PORT` из окружения, по умолчанию `3002`;
@@ -279,7 +326,9 @@ Telegram Bot API
    метод принимает только нужные значения (например, `{ chatId, text }`).
 2. Новая команда → ветка в `src/presentation/telegram-messages-router.mjs`
    плюс use case в `src/application/`; саму команду в текст ответа не превращать.
-3. Новый вызов Telegram → новый метод `telegramApiClient` с DTO наружу.
+3. Новый вызов Telegram → новый метод `telegramApiClient` с DTO наружу;
+   новый внешний сервис (не Telegram) → отдельный адаптер в `src/adapters/`
+   по образцу `jokeApiClient`, а не метод в `telegramApiClient`.
 4. Новый маршрут или изменение валидации вебхука →
    `src/presentation/telegram-webhook-router.mjs` (или `http-app.mjs`);
    бизнес-решения туда не переносить.
@@ -295,7 +344,8 @@ Telegram Bot API
 - модули импортируются напрямую
   (`import ... from "../src/application/echo-message-use-case.mjs"`);
 - сеть подменяется до импорта: `globalThis.fetch = fakeFetch`,
-  фейк отвечает `Response.json({ ok: true, result: ... })`;
+  фейк отвечает `Response.json({ ok: true, result: ... })` для Telegram
+  и `Response.json({ error: false, type, ... })` для jokeapi.dev;
 - маршрут удобно проверять через `app.request(...)` у `httpApp`, без реального
   порта, с заголовком `X-Telegram-Bot-Api-Secret-Token`;
 - обязательные сценарии:
@@ -303,12 +353,17 @@ Telegram Bot API
   - текстовый апдейт → `200 {}`, вызван `route({ chatId, text })`, дальше эхо;
   - `/start` → `200 {}`, `sendMessage` с приветствием уходит сразу, без задержки;
   - `/start@MyBot` и `/START` → тоже приветствие;
+  - `/joke` → `200 {}`, `sendMessage` с текстом шутки уходит сразу;
+  - `/joke@MyBot` и `/JOKE` → тоже шутка;
   - неизвестная команда → сейчас уходит в эхо;
   - апдейт с `message` без `text` → `200`, `sendMessage` не вызывается;
   - битый JSON и апдейт без `message` — зафиксировать текущее поведение (`500`);
   - маппинг `getUpdates` в DTO (включая `text: null`);
   - `sendMessage`: тело запроса `{ chat_id, text }`, возвращённый `messageId`;
   - `setWebhook`: URL отправляется как есть, в теле есть `secret_token`;
+  - `getRandomJoke`: `type: "single"` → `{ text: joke }`,
+    `type: "twopart"` → `{ text: setup + "\n\n" + delivery }`;
+  - `getRandomJoke` при `error: true` бросает `Error`, вебхук отвечает `500`;
   - отложенный ответ: сразу после `execute` запроса нет, через `replyDelayMs` —
     есть (в тесте `replyDelayMs` можно уменьшить).
 
@@ -360,4 +415,12 @@ Telegram Bot API
 - папки слоёв переименованы в kebab-case (`adapters`, `application`, `presentation`)
   — это правило для всех будущих папок;
 - ответ стал отложенным: `echoMessageUseCase.replyDelayMs = 5000`; отправка
-  планируется таймером, запрос вебхука не блокируется.
+  планируется таймером, запрос вебхука не блокируется;
+- добавлена команда `/joke`: `showJokeUseCase` + отдельный адаптер
+  `jokeApiClient` (`src/adapters/joke-api-client.mjs`) к jokeapi.dev;
+  источник — `https://v2.jokeapi.dev/joke/Any?safe-mode`, шутки на английском,
+  `single`/`twopart` сводятся к одному тексту;
+- новые внешние API заводятся отдельным адаптером (`jokeApiClient`), а не
+  методом внутри `telegramApiClient`: адаптер остаётся про один сервис;
+- `/joke` отправляет ответ сразу, как `/start`, и не гасит ошибки —
+  в отличие от эха с таймером.

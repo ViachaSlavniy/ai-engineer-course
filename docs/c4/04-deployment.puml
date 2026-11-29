@@ -11,6 +11,10 @@ Deployment_Node(telegramCloud, "Облако Telegram", "Инфраструкт�
     Container(botApi, "Telegram Bot API", "api.telegram.org, HTTPS/JSON", "Принимает вызовы бота и доставляет апдейты по вебхуку")
 }
 
+Deployment_Node(jokeCloud, "Облако jokeapi.dev", "Внешний сервис, HTTPS") {
+    Container(jokeApi, "JokeAPI", "v2.jokeapi.dev, HTTPS/JSON", "Отдаёт случайную шутку по GET /joke/Any?safe-mode, ключ не нужен")
+}
+
 Deployment_Node(tunnelNode, "Публичный HTTPS-туннель", "адрес задаётся при запуске") {
     Container(tunnel, "Reverse proxy", "TLS-терминация", "Пробрасывает POST /telegram/webhook на localhost:3002")
 }
@@ -22,10 +26,11 @@ Deployment_Node(host, "Машина разработчика или сервер
     Container(config, "token.mjs", "Файл конфигурации", "BOT_TOKEN, TELEGRAM_WEBHOOK_SECRET (в корне репозитория)")
 }
 
-BiRel_Right(userDevice, telegramCloud, "Сообщения и эхо-ответы", "HTTPS")
+BiRel_Right(userDevice, telegramCloud, "Сообщения и ответы", "HTTPS")
 Rel_Right(telegramCloud, tunnelNode, "POST /telegram/webhook", "HTTPS, порт 443")
 Rel_Down(tunnelNode, honoApp, "Проксирует запрос", "HTTP, localhost:3002")
 Rel_Up(honoApp, botApi, "sendMessage, setWebhook", "HTTPS, порт 443")
+Rel_Up(honoApp, jokeApi, "getRandomJoke (команда /joke)", "HTTPS, порт 443")
 Rel(honoApp, config, "читает секреты при старте", "import")
 
 note right of process

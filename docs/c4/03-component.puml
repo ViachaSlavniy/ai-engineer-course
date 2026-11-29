@@ -10,30 +10,39 @@ Container_Boundary(app, "Hono HTTP-приложение (один процесс
 
     Component(webhookRouter, "presentation/telegram-webhook-router.mjs", "Presentation: маршрут вебхука", "POST /webhook (в составе httpApp — POST /telegram/webhook): сверяет X-Telegram-Bot-Api-Secret-Token с TELEGRAM_WEBHOOK_SECRET (иначе 401), читает JSON, вызывает telegramMessagesRouter.route({ chatId, text }), отвечает 200 {}")
 
-    Component(messagesRouter, "presentation/telegram-messages-router.mjs", "Presentation: диспетчер команд", "route({ chatId, text }): /start (включая /start@bot) -> startMessageUseCase, остальной текст -> echoMessageUseCase. Не читает update.* и не делает HTTP")
+    Component(messagesRouter, "presentation/telegram-messages-router.mjs", "Presentation: диспетчер команд", "route({ chatId, text }): /start (включая /start@bot) -> startMessageUseCase, /joke (включая /joke@bot) -> showJokeUseCase, остальной текст -> echoMessageUseCase. Не читает update.* и не делает HTTP")
 
     Component(startUsecase, "application/start-message-use-case.mjs", "Application: команда /start", "execute({ chatId }): сразу отправляет приветствие GREETING_TEXT через sendMessage, всегда возвращает null")
+
+    Component(jokeUsecase, "application/show-joke-use-case.mjs", "Application: команда /joke", "execute({ chatId }): получает шутку через jokeApiClient.getRandomJoke() и сразу отправляет её через sendMessage; ошибки не гасит, всегда возвращает null")
 
     Component(echoUsecase, "application/echo-message-use-case.mjs", "Application: эхо", "execute({ chatId, text }): пустой текст игнорирует, иначе планирует sendMessage через replyDelayMs = 5000 мс. Всегда возвращает null")
 
     Component(adapter, "adapters/telegram-api-client.mjs", "Adapter: Telegram API client", "getUpdates(), sendMessage(), setWebhook(). Единственный слой, знающий HTTP, URL и формат ответов Telegram; наружу отдаёт DTO")
+
+    Component(jokeAdapter, "adapters/joke-api-client.mjs", "Adapter: Joke API client", "getRandomJoke(): GET https://v2.jokeapi.dev/joke/Any?safe-mode, сводит single и twopart к DTO { text }; ключ не нужен")
 }
 
 Component(config, "token.mjs", "Конфигурация (корень репозитория)", "BOT_TOKEN и TELEGRAM_WEBHOOK_SECRET")
 
 System_Ext(telegram, "Telegram Bot API", "api.telegram.org")
+System_Ext(jokeApi, "JokeAPI", "v2.jokeapi.dev")
 
 Rel(index, httpApp, "serve({ fetch: httpApp.fetch, port })")
 Rel(index, adapter, "setWebhook(webhookUrl) при старте")
 Rel(httpApp, webhookRouter, "route('/telegram', ...)")
 Rel(webhookRouter, messagesRouter, "route({ chatId, text })")
 Rel(messagesRouter, startUsecase, "execute({ chatId }) для /start")
+Rel(messagesRouter, jokeUsecase, "execute({ chatId }) для /joke")
 Rel(messagesRouter, echoUsecase, "execute({ chatId, text }) для остального текста")
 Rel(webhookRouter, config, "читает TELEGRAM_WEBHOOK_SECRET")
 Rel(startUsecase, adapter, "sendMessage(chatId, GREETING_TEXT) сразу")
+Rel(jokeUsecase, jokeAdapter, "getRandomJoke()")
+Rel(jokeUsecase, adapter, "sendMessage(chatId, text) сразу")
 Rel(echoUsecase, adapter, "sendMessage(chatId, text) через 5 с")
 Rel(adapter, config, "читает BOT_TOKEN и TELEGRAM_WEBHOOK_SECRET")
 Rel(adapter, telegram, "HTTPS / JSON")
+Rel(jokeAdapter, jokeApi, "HTTPS / JSON")
 Rel(telegram, httpApp, "POST /telegram/webhook", "HTTPS + secret-token")
 
 note right of adapter
