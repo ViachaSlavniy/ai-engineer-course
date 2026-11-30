@@ -6,7 +6,7 @@
 Проект принимает апдейты **по вебхуку** (не polling): Hono-приложение слушает
 порт, Telegram присылает `POST /telegram/webhook`, приложение отвечает эхом
 с задержкой 5 секунд, приветствием на `/start`, шуткой с jokeapi.dev
-на `/joke`, погодой с wttr.in на `/weather`, конвертацией валют через
+на `/joke`, погодой с wttr.in на `/weather`, пересчётом суммы в USD через
 frankfurter.dev на `/convert` или списком команд на `/help`.
 Состояния, БД и очередей нет.
 
@@ -17,13 +17,13 @@ frankfurter.dev на `/convert` или списком команд на `/help`.
 | `src/index.mjs` | composition root: читает `PORT`, поднимает сервер, задаёт `webhookUrl`, регистрирует вебхук |
 | `src/presentation/http-app.mjs` | Hono-приложение: монтирует роутер по `/telegram`, задаёт `notFound` |
 | `src/presentation/telegram-webhook-router.mjs` | маршрут `POST /telegram/webhook`: проверка секрета, разбор `message`/`edited_message`, передача в диспетчер |
-| `src/presentation/telegram-messages-router.mjs` | выбор use case по команде: `/start` → приветствие, `/joke [категория]` → шутка, `/weather [город]` → погода, `/convert [сумма] <из> <в>` → конвертация, `/help` → список команд, остальной текст → эхо |
+| `src/presentation/telegram-messages-router.mjs` | выбор use case по команде: `/start` → приветствие, `/joke [категория]` → шутка, `/weather [город]` → погода, `/convert [сумма] <валюта>` → пересчёт в USD, `/help` → список команд, остальной текст → эхо |
 | `src/application/echo-message-use-case.mjs` | Application: сценарий «ответить тем же текстом» с задержкой |
 | `src/application/start-message-use-case.mjs` | Application: сценарий команды `/start` — приветствие без задержки |
 | `src/application/show-joke-use-case.mjs` | Application: сценарий команды `/joke` — шутка в категории или `Any`, без задержки |
 | `src/application/show-weather-use-case.mjs` | Application: сценарий команды `/weather` — текущая погода по городу, без задержки |
-| `src/application/convert-currency-use-case.mjs` | Application: сценарий команды `/convert` — пересчёт суммы по курсу, без задержки |
-| `src/application/show-commands-use-case.mjs` | Application: сценарий команды `/help` — список команд и категорий без задержки |
+| `src/application/convert-currency-use-case.mjs` | Application: сценарий команды `/convert` — пересчёт суммы в USD, без задержки |
+| `src/application/show-commands-use-case.mjs` | Application: сценарий команды `/help` — статический список команд без задержки |
 | `src/adapters/telegram-api-client.mjs` | Adapter: HTTP к Telegram API, маппинг ответов в DTO, регистрация вебхука |
 | `src/adapters/joke-api-client.mjs` | Adapter: HTTP к jokeapi.dev, список категорий, маппинг single/twopart в `{ text }` |
 | `src/adapters/weather-api-client.mjs` | Adapter: HTTP к wttr.in, маппинг `current_condition` в DTO погоды |
@@ -50,8 +50,8 @@ frankfurter.dev на `/convert` или списком команд на `/help`.
 | Application | `src/application/start-message-use-case.mjs` | `startMessageUseCase` | приветствие на `/start`, отправка сразу |
 | Application | `src/application/show-joke-use-case.mjs` | `showJokeUseCase` | шутка на `/joke`: категория из аргумента или `Any`, `jokeApiClient.getRandomJoke()` + отправка сразу |
 | Application | `src/application/show-weather-use-case.mjs` | `showWeatherUseCase` | погода на `/weather [город]`: подсказка без города, `weatherApiClient.getCurrentWeather()` + отправка сразу |
-| Application | `src/application/convert-currency-use-case.mjs` | `convertCurrencyUseCase` | конвертация на `/convert [сумма] <из> <в>`: разбор аргументов, `frankfurterApiClient.getRate()` + отправка сразу |
-| Application | `src/application/show-commands-use-case.mjs` | `showCommandsUseCase` | список команд и категорий на `/help`, отправка сразу |
+| Application | `src/application/convert-currency-use-case.mjs` | `convertCurrencyUseCase` | пересчёт в USD на `/convert [сумма] <валюта>`: разбор аргументов, `frankfurterApiClient.getRate(from, USD)` + отправка сразу |
+| Application | `src/application/show-commands-use-case.mjs` | `showCommandsUseCase` | статический список команд на `/help`, отправка сразу |
 | Adapter | `src/adapters/telegram-api-client.mjs` | `telegramApiClient` | HTTP к Telegram API, маппинг ответов в DTO, `setWebhook` |
 | Adapter | `src/adapters/joke-api-client.mjs` | `jokeApiClient` | HTTP к jokeapi.dev, маппинг ответа в `{ text }`, без токена |
 | Adapter | `src/adapters/weather-api-client.mjs` | `weatherApiClient` | HTTP к wttr.in, маппинг погоды в DTO, `null` для неизвестного города |
@@ -218,7 +218,9 @@ frankfurter.dev на `/convert` или списком команд на `/help`.
   - текст приветствия — свойство `greetingText` самого use case (не константа
     модуля): массив строк,
     склеенный через `join("\n")`, — приветствие, объяснение эха, пустая строка
-    и по строке на каждую команду (`/start`, `/joke`, `/weather`, `/help`);
+    и по строке на каждую команду
+    (`/start`, `/joke [категория]`, `/weather [город]`,
+    `/convert [сумма] <валюта>`, `/help`);
   - задержки нет: приветствие — ответ на команду, а не эхо;
   - ошибку отправки не гасит: она уходит в Presentation, вебхук вернёт `500`
     и Telegram повторит доставку.
@@ -270,22 +272,26 @@ frankfurter.dev на `/convert` или списком команд на `/help`.
 
 ### Application — `convertCurrencyUseCase`
 
-- `execute({ chatId, args }) -> null`: пересчитывает сумму и сразу отправляет;
-  - `args` — массив слов после команды (`["100", "USD", "RUB"]`);
+- `execute({ chatId, args }) -> null`: пересчитывает сумму в USD и сразу
+  отправляет;
+  - `args` — массив слов после команды (`["100", "RUB"]`);
     разбор — здесь, Presentation токены не интерпретирует;
-  - форматы: `[сумма, из, в]` или `[из, в]` (сумма по умолчанию `1`);
+  - форматы: `[сумма, валюта]` или `[валюта]` (сумма по умолчанию `1`);
+    цель всегда одна — свойство `targetCurrency = "USD"`, второй валюты
+    в команде нет;
   - `parseAmount`: принимает запятую (`100,5` → `100.5`), только конечные
     положительные числа, иначе `invalidRequestText`;
-  - коды валют приводятся к верхнему регистру и проверяются на `[A-Z]{3}`;
-    существование валюты проверяет API;
+  - код валюты приводится к верхнему регистру и проверяется на `[A-Z]{3}`;
+    существование валюты проверяет API; лишние слова, число вместо кода
+    или больше двух аргументов → `invalidRequestText`;
   - пустые `args` → `hintText`; неверная форма → `invalidRequestText`;
-  - `null` от `frankfurterApiClient.getRate` → `buildUnknownCurrencyText`
-    («Не знаю валюту «XYZ» или «RUB»…»);
+  - `null` от `frankfurterApiClient.getRate(from, USD)` →
+    `buildUnknownCurrencyText(from)` («Не знаю валюту «XYZ»…»);
   - **сбой Frankfurter не превращается в `500`**: сеть, не-JSON, `5xx` →
     `fallbackText`; `hintText`, `invalidRequestText`, `fallbackText` —
     свойства объекта, доступны тестам;
-  - текст ответа собирает `buildRateText`: итог (`100 USD = 8 220,00 RUB`),
-    курс за единицу (`1 USD = 82,20 RUB`) и строка
+  - текст ответа собирает `buildRateText`: итог (`100 RUB = 1,05 USD`),
+    курс за единицу (`1 RUB = 0,01 USD`) и строка
     «Курс на 29.11.2026, источник: frankfurter.dev»; при сумме `1` строка
     итога не дублирует строку курса и опускается;
   - числа форматируются `Intl.NumberFormat("ru-RU")`: пробелы в разрядах,
@@ -302,11 +308,8 @@ frankfurter.dev на `/convert` или списком команд на `/help`.
   - текст списка — свойство `commandsText` самого use case (не константа
     модуля); это единственное место, где перечислены команды бота;
   - формат: заголовок «Доступные команды:», пустая строка, по строке на команду
-    (`/start`, `/joke [категория]`, `/weather [город]`, `/convert …`, `/help`)
-    с описанием,
-    затем список категорий и пример `/joke Pun`;
-  - категории не дублируются: строка собирается из `jokeApiClient.categories`,
-    поэтому список всегда совпадает с тем, что принимает use case;
+    (`/start`, `/joke [категория]`, `/weather [город]`,
+    `/convert [сумма] <валюта>`, `/help`) с описанием;
   - задержки нет: список — ответ на команду, а не эхо; это статический текст,
     внешний API не вызывается;
   - ошибку отправки не гасит: она уходит в Presentation, вебхук вернёт `500`
@@ -346,7 +349,7 @@ frankfurter.dev на `/convert` или списком команд на `/help`.
 - остальные слова после команды — аргументы: в `/joke` уходит `args[0]`
   (категория), в `/weather` — `args.join(" ")` (город может быть из нескольких
   слов: `/weather New York`), в `/convert` — весь массив `args`
-  (`/convert 100 USD RUB`); лишние слова в `/joke` игнорируются;
+  (`/convert 100 RUB`); лишние слова в `/joke` игнорируются;
 - ветвление — `switch (command)` по `this.commands.start` / `this.commands.joke`
   / `this.commands.weather` / `this.commands.convert` / `this.commands.help`
   и `default` для эха;
@@ -356,8 +359,8 @@ frankfurter.dev на `/convert` или списком команд на `/help`.
   — роутер не проверяет категорию, это делает use case;
 - `/weather [город]` → `showWeatherUseCase.execute({ chatId, city: args.join(" ") })`
   — роутер не проверяет город, это делает use case;
-- `/convert [сумма] <из> <в>` → `convertCurrencyUseCase.execute({ chatId, args })`
-  — роутер не разбирает сумму и коды, это делает use case;
+- `/convert [сумма] <валюта>` → `convertCurrencyUseCase.execute({ chatId, args })`
+  — роутер не разбирает сумму и код, это делает use case; цель всегда USD;
 - `/help` → `showCommandsUseCase.execute({ chatId })`;
 - любой другой текст, включая неизвестные команды →
   `echoMessageUseCase.execute({ chatId, text })`;
@@ -409,10 +412,10 @@ Telegram Bot API
                       -> null (город не найден) -> sendMessage(chatId, «Не нашёл город …»)
                       -> сбой -> sendMessage(chatId, showWeatherUseCase.fallbackText)
                       -> DTO -> sendMessage(chatId, buildWeatherText)
-            -> /convert [сумма] <из> <в> -> convertCurrencyUseCase.execute({ chatId, args })
+            -> /convert [сумма] <валюта> -> convertCurrencyUseCase.execute({ chatId, args })
                  -> args пустые -> sendMessage(chatId, hintText)
                  -> форма не наша -> sendMessage(chatId, invalidRequestText)
-                 -> frankfurterApiClient.getRate(from, to)
+                 -> frankfurterApiClient.getRate(from, USD)
                       -> null (неизвестная валюта) -> sendMessage(chatId, «Не знаю валюту …»)
                       -> сбой -> sendMessage(chatId, fallbackText)
                       -> DTO -> sendMessage(chatId, buildRateText)
@@ -585,20 +588,19 @@ Telegram Bot API
     «Не нашёл город «…»»;
   - сбой wttr.in (сеть, не-JSON, `5xx` без маркера) → `200`,
     `showWeatherUseCase.fallbackText`;
-  - `/convert 100 USD RUB` → `200`, «100 USD = 8 220,00 RUB» + курс + дата,
-    запрос на `/v2/rate/USD/RUB`;
-  - `/convert USD RUB` → сумма по умолчанию 1; `/convert 100,5 usd rub` —
+  - `/convert 100 RUB` → `200`, «100 RUB = 1,05 USD» + курс + дата,
+    запрос на `/v2/rate/RUB/USD`;
+  - `/convert RUB` → сумма по умолчанию 1; `/convert 100,5 rub` —
     запятая и строчные коды работают;
   - `/convert` → `200`, `convertCurrencyUseCase.hintText`;
-  - `/convert abc USD RUB`, `/convert 100 US RUB`, `/convert 1 2 3 4` →
-    `200`, `invalidRequestText`;
+  - `/convert abc RUB`, `/convert 100 US`, `/convert 1 2 3` →
+    `200`, `invalidRequestText` (старые три аргумента тоже невалидны);
   - неизвестная валюта (`422`) → `200`, «Не знаю валюту «…»»;
   - сбой Frankfurter (сеть, не-JSON, `5xx`) → `200`,
     `convertCurrencyUseCase.fallbackText`;
   - `/help` → `200 {}`, `sendMessage` со списком команд уходит сразу;
   - `/help@MyBot` и `/HELP` → тоже список команд;
-  - список команд содержит `/start`, `/joke`, `/weather`, `/convert` и `/help`,
-    а также все категории из `jokeApiClient.categories`;
+  - список команд содержит `/start`, `/joke`, `/weather`, `/convert` и `/help`;
   - неизвестная команда → сейчас уходит в эхо;
   - апдейт с `message` без `text` → `200`, `sendMessage` не вызывается;
   - `edited_message` с командой (`/help`, `/joke`) → `200 {}`,
@@ -624,8 +626,8 @@ Telegram Bot API
   - `getRate("USD", "RUB")` → URL `/v2/rate/USD/RUB`, DTO
     `{ base, quote, rate, date }`; `getRate` при `422` → `null`,
     при прочих `!ok`/не-JSON/`rate <= 0` → `Error`;
-  - `parseArgs`: `["100","USD","RUB"]` → сумма 100, `["USD","RUB"]` → сумма 1,
-    `["100,5","usd","rub"]` → 100.5 и верхний регистр;
+  - `parseArgs`: `["100","RUB"]` → сумма 100 и `to: "USD"`,
+    `["RUB"]` → сумма 1, `["100,5","rub"]` → 100.5 и верхний регистр;
   - `buildRateText`: формат `ru-RU` (пробел в разрядах, запятая), дата
     `29.11.2026`;
   - `/joke` при сбое jokeapi.dev (ошибка сети, не-JSON, `error: true`,
@@ -719,9 +721,10 @@ Telegram Bot API
   пользовательский случай;
 - описания погоды приходят на английском, частые условия переводит словарь
   `showWeatherUseCase.descriptions`, незнакомые остаются как есть;
-- добавлена команда `/convert [сумма] <из> <в>`: адаптер `frankfurterApiClient`
+- добавлена команда `/convert` (тогда — в формате `[сумма] <из> <в>`):
+  адаптер `frankfurterApiClient`
   к Frankfurter v2 (курс одной пары, без ключа) и use case
-  `convertCurrencyUseCase`; разбор `100 USD RUB` и `USD RUB` — в use case,
+  `convertCurrencyUseCase`; разбор аргументов — в use case,
   роутер передаёт массив токенов;
 - «неизвестная валюта» отдана адаптером как `null` (Frankfurter отвечает
   `422`), по образцу «города не найдено» у погоды: это пользовательский
@@ -730,4 +733,9 @@ Telegram Bot API
   путём (команды, эхо), а не падает на `update.message.chat.id`; апдейты
   без сообщения подтверждаются `200 {}` и не зацикливают повторы Telegram;
 - суммы и курсы форматируются `Intl.NumberFormat("ru-RU")`, дата курса
-  показывается в `ДД.ММ.ГГГГ` вместе с источником frankfurter.dev.
+  показывается в `ДД.ММ.ГГГГ` вместе с источником frankfurter.dev;
+- логика `/convert` упрощена: команда принимает сумму и одну валюту
+  (`/convert 100 RUB`), цель всегда USD (свойство `targetCurrency`);
+  старый формат `<из> <в>` больше не поддерживается, адаптер вызывается как
+  `getRate(from, "USD")`, а «неизвестная валюта» относится только к валюте
+  пользователя.

@@ -9,7 +9,7 @@ import { startMessageUseCase } from "../application/start-message-use-case.mjs";
 // PRESENTATION: Telegram messages router
 // Разбирает текст сообщения и выбирает use case по команде.
 // /start -> приветствие, /joke [категория] -> шутка,
-// /weather [город] -> погода, /convert [сумма] <из> <в> -> конвертация,
+// /weather [город] -> погода, /convert [сумма] <валюта> -> пересчёт в USD,
 // /help -> список команд, остальной текст -> эхо.
 // ---------------------------------------------------------------------
 
@@ -44,7 +44,7 @@ export const telegramMessagesRouter = {
                     city: args.join(" "),
                 });
             case this.commands.convert:
-                // Разбор «100 USD RUB» — забота use case, роутер отдаёт токены.
+                // Разбор «100 RUB» — забота use case, роутер отдаёт токены.
                 return convertCurrencyUseCase.execute({ chatId, args });
             case this.commands.help:
                 return showCommandsUseCase.execute({ chatId });

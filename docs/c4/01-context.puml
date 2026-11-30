@@ -6,7 +6,7 @@ LAYOUT_LEFT_RIGHT()
 
 Person(user, "Пользователь Telegram", "Пишет боту текстовые сообщения в личном чате или группе")
 
-System(bot, "Telegram Echo Bot", "Hono-приложение на Node.js: принимает вебхук Telegram, проверяет secret-token, приветствует по /start, присылает шутку по /joke, показывает погоду по /weather, конвертирует валюту по /convert, показывает список команд по /help и отвечает эхом на текст сообщения с задержкой 5 секунд")
+System(bot, "Telegram Echo Bot", "Hono-приложение на Node.js: принимает вебхук Telegram, проверяет secret-token, приветствует по /start, присылает шутку по /joke, показывает погоду по /weather, конвертирует сумму в USD по /convert, показывает список команд по /help и отвечает эхом на текст сообщения с задержкой 5 секунд")
 
 System_Ext(telegram, "Telegram Bot API", "Облачный API Telegram: доставляет апдейты по вебхуку и отправляет сообщения от имени бота")
 
@@ -14,7 +14,7 @@ System_Ext(jokeApi, "JokeAPI (jokeapi.dev)", "Внешний API случайн�
 
 System_Ext(weatherApi, "wttr.in", "Внешний сервис погоды: GET /<city>?format=j1, JSON, без ключа")
 
-System_Ext(frankfurterApi, "Frankfurter", "Справочные курсы валют: GET /v2/rate/<base>/<quote>, JSON, без ключа")
+System_Ext(frankfurterApi, "Frankfurter", "Справочные курсы валют: GET /v2/rate/<base>/<quote>, JSON, без ключа; бот запрашивает курс валюты пользователя к USD")
 
 Rel(user, telegram, "Отправляет сообщение боту")
 Rel(telegram, bot, "POST /telegram/webhook", "HTTPS, JSON, X-Telegram-Bot-Api-Secret-Token")

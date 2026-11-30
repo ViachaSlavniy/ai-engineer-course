@@ -3,16 +3,20 @@ import { telegramApiClient } from "../adapters/telegram-api-client.mjs";
 
 // ---------------------------------------------------------------------
 // APPLICATION: Convert currency use case
-// Сценарий команды /convert: пересчёт суммы по курсу без задержки.
-// Формат: /convert 100 USD RUB или /convert USD RUB (сумма по умолчанию 1).
+// Сценарий команды /convert: пересчёт суммы в USD без задержки.
+// Формат: /convert 100 RUB или /convert RUB (сумма по умолчанию 1).
 // ---------------------------------------------------------------------
 
 export const convertCurrencyUseCase = {
-    hintText: "Укажи сумму и валюты, например: /convert 100 USD RUB",
+    // Куда всегда конвертируем: доллар США.
+    targetCurrency: "USD",
+
+    hintText:
+        "Укажи сумму и валюту, например: /convert 100 RUB — пересчёт в USD",
 
     invalidRequestText:
-        "Не понял запрос. Пример: /convert 100 USD RUB " +
-        "или /convert USD RUB (сумма по умолчанию 1)",
+        "Не понял запрос. Пример: /convert 100 RUB " +
+        "(сумма в указанной валюте пересчитывается в USD)",
 
     fallbackText:
         "Не получилось узнать курс 😔 Сервис курсов сейчас недоступен, " +
@@ -25,25 +29,24 @@ export const convertCurrencyUseCase = {
         return Number.isFinite(value) && value > 0 ? value : null;
     },
 
-    // Разбирает аргументы команды: [сумма?] <из> <в>.
+    // Разбирает аргументы команды: [сумма?] <валюта>. Цель всегда USD.
     // Возвращает { amount, from, to } или null, если формат не наш.
     parseArgs(args) {
-        if (!Array.isArray(args) || args.length < 2 || args.length > 3) {
+        if (!Array.isArray(args) || args.length < 1 || args.length > 2) {
             return null;
         }
 
-        const hasAmount = args.length === 3;
+        const hasAmount = args.length === 2;
         const amount = hasAmount ? this.parseAmount(args[0]) : 1;
 
         if (amount === null) return null;
 
-        const from = args.at(-2).toUpperCase();
-        const to = args.at(-1).toUpperCase();
+        const from = args.at(-1).toUpperCase();
 
-        // Коды валют — три латинские буквы; существование проверит API.
-        if (!/^[A-Z]{3}$/.test(from) || !/^[A-Z]{3}$/.test(to)) return null;
+        // Код валюты — три латинские буквы; существование проверит API.
+        if (!/^[A-Z]{3}$/.test(from)) return null;
 
-        return { amount, from, to };
+        return { amount, from, to: this.targetCurrency };
     },
 
     // 2026-11-29 -> 29.11.2026; неожиданный формат оставляем как есть.
@@ -85,12 +88,10 @@ export const convertCurrencyUseCase = {
         return lines.join("\n");
     },
 
-    buildUnknownCurrencyText(from, to) {
-        const unknown = from === to ? `«${from}»` : `«${from}» или «${to}»`;
-
+    buildUnknownCurrencyText(currency) {
         return (
-            `Не знаю валюту ${unknown}. ` +
-            "Проверь код: например, USD, EUR, RUB, GBP, JPY."
+            `Не знаю валюту «${currency}». ` +
+            "Проверь код: например, EUR, RUB, GBP, JPY."
         );
     },
 
@@ -126,7 +127,7 @@ export const convertCurrencyUseCase = {
         if (rate === null) {
             await telegramApiClient.sendMessage(
                 chatId,
-                this.buildUnknownCurrencyText(request.from, request.to),
+                this.buildUnknownCurrencyText(request.from),
             );
 
             return null;

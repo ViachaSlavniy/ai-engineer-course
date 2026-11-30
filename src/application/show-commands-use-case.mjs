@@ -1,4 +1,3 @@
-import { jokeApiClient } from "../adapters/joke-api-client.mjs";
 import { telegramApiClient } from "../adapters/telegram-api-client.mjs";
 
 // ---------------------------------------------------------------------
@@ -17,11 +16,8 @@ export const showCommandsUseCase = {
         "/start — приветствие",
         "/joke [категория] — случайная шутка",
         "/weather [город] — погода сейчас",
-        "/convert [сумма] USD RUB — конвертация валюты",
+        "/convert [сумма] <валюта> — конвертация в USD",
         "/help — список команд",
-        "",
-        `Категории шуток: ${jokeApiClient.categories.join(", ")}`,
-        "Например: /joke Pun",
     ].join("\n"),
 
     async execute({ chatId }) {

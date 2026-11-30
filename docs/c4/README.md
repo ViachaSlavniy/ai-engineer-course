@@ -8,7 +8,7 @@
 | --- | --- | --- |
 | [`01-context.puml`](01-context.puml) | L1 — контекст | Пользователь, сам бот и Telegram Bot API; границы системы |
 | [`02-container.puml`](02-container.puml) | L2 — контейнеры | Единственный контейнер — Hono-приложение на Node.js, плюс Telegram API и HTTPS-туннель |
-| [`03-component.puml`](03-component.puml) | L3 — компоненты | `index.mjs` → `http-app.mjs` → `telegram-webhook-router.mjs` → `telegram-messages-router.mjs` → use cases → adapter, конфигурация `token.mjs` |
+| [`03-component.puml`](03-component.puml) | L3 — компоненты | `index.mjs` → `http-app.mjs` → `telegram-webhook-router.mjs` → `telegram-messages-router.mjs` → use cases → adapters, конфигурация `token.mjs` |
 | [`04-deployment.puml`](04-deployment.puml) | Deployment | Узлы: устройство пользователя, облако Telegram, туннель, машина с процессом Node.js на порту 3002 |
 
 PNG в репозитории не лежат: диаграммы рендерятся из `.puml` любым из способов ниже.
@@ -43,9 +43,9 @@ java -jar plantuml.jar -charset UTF-8 -tpng docs/c4/*.puml
   из `@hono/node-server`; порт берётся из `PORT`, по умолчанию `3002`.
 - **Слои внутри одного контейнера.** `http-app.mjs` монтирует
   `telegramWebhookRouter` по пути `/telegram`; маршрут передаёт `chatId`/`text`
-  в `telegramMessagesRouter`, который выбирает use case. `startMessageUseCase`
-  отправляет приветствие сразу, `echoMessageUseCase` — через 5 секунд.
-  Отдельных контейнеров у слоёв нет.
+  в `telegramMessagesRouter`, который выбирает use case. `/start` и `/help`
+  отвечают сразу, `/joke`, `/weather` и `/convert` ходят во внешний API,
+  `echoMessageUseCase` отвечает через 5 секунд. Отдельных контейнеров у слоёв нет.
 - **Вебхук, а не polling.** При старте `index.mjs` вызывает
   `telegramApiClient.setWebhook(webhookUrl)`, поэтому `getUpdates()` в текущем
   сценарии не используется.
@@ -59,17 +59,25 @@ java -jar plantuml.jar -charset UTF-8 -tpng docs/c4/*.puml
 - **Проверка запроса.** Маршрут `POST /telegram/webhook` сверяет заголовок
   `X-Telegram-Bot-Api-Secret-Token` с секретом и при несовпадении отвечает
   `401 { "message": "Unauthorized" }`.
-- **Команды.** `/start` (в том числе `/start@bot_name`) вызывает
-  `startMessageUseCase` — приветствие уходит без задержки. Остальной текст,
-  включая неизвестные команды, пока уходит в `echoMessageUseCase`.
+- **Команды.** `/start` — приветствие; `/joke [категория]` — шутка (категория
+  сверяется без учёта регистра, неизвестная не ходит в API); `/weather [город]` —
+  текущая погода; `/convert [сумма] <валюта>` — пересчёт в USD, например
+  `/convert 100 RUB` (сумма по умолчанию 1); `/help` — список команд. Остальной
+  текст, включая неизвестные команды, уходит в эхо. Суффикс `@bot_name`
+  отбрасывается.
+- **Конвертация всегда в USD.** `/convert` принимает сумму и одну валюту,
+  use case вызывает `getRate(currency, "USD")`. Неизвестная валюта (`422` от
+  Frankfurter) — пользовательский ответ, а не `500`.
 - **Нет БД и очередей.** Состояние живёт только в памяти процесса.
 - **`http-app.mjs` — действующее приложение**, а не мёртвый код: его импортирует
   `index.mjs`. Прежние `presentation/app.mjs` и `createApp`/`startApp` удалены.
 - **Логирование — через `console`** в `index.mjs` и в адаптере (`setWebhook`);
   параметра `logger` в коде сейчас нет.
-- **Валидации апдейта нет.** `c.req.json()` не обёрнут в `try/catch`, а
-  `update.message.chat.id` читается без проверки: битый JSON или апдейт без
-  `message` дают `500`, после чего Telegram повторяет доставку.
+- **Апдейт без сообщения не ломает маршрут.** Берётся
+  `update.message ?? edited_message`: правка обрабатывается как новое сообщение.
+  Апдейты без `chat.id` (`channel_post`, `poll` и т.п.) подтверждаются `200 {}`
+  и пропускаются. Битый JSON по-прежнему даёт `500`: `c.req.json()` не обёрнут
+  в `try/catch`.
 - **Корневой `README.md` устарел**: в нём указан порт `3000`, тогда как
   приложение по умолчанию слушает `3002`.
 
@@ -83,5 +91,12 @@ java -jar plantuml.jar -charset UTF-8 -tpng docs/c4/*.puml
 | `presentation/telegram-messages-router.mjs` | `src/presentation/telegram-messages-router.mjs` |
 | `application/echo-message-use-case.mjs` | `src/application/echo-message-use-case.mjs` |
 | `application/start-message-use-case.mjs` | `src/application/start-message-use-case.mjs` |
+| `application/show-joke-use-case.mjs` | `src/application/show-joke-use-case.mjs` |
+| `application/show-weather-use-case.mjs` | `src/application/show-weather-use-case.mjs` |
+| `application/convert-currency-use-case.mjs` | `src/application/convert-currency-use-case.mjs` |
+| `application/show-commands-use-case.mjs` | `src/application/show-commands-use-case.mjs` |
 | `adapters/telegram-api-client.mjs` | `src/adapters/telegram-api-client.mjs` |
+| `adapters/joke-api-client.mjs` | `src/adapters/joke-api-client.mjs` |
+| `adapters/weather-api-client.mjs` | `src/adapters/weather-api-client.mjs` |
+| `adapters/frankfurter-api-client.mjs` | `src/adapters/frankfurter-api-client.mjs` |
 | `token.mjs` | `token.mjs` (корень репозитория) |

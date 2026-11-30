@@ -20,7 +20,7 @@ Deployment_Node(weatherCloud, "Сервис wttr.in", "Внешний серви
 }
 
 Deployment_Node(currencyCloud, "Сервис Frankfurter", "Внешний сервис, HTTPS") {
-    Container(frankfurterApi, "Frankfurter v2", "api.frankfurter.dev, HTTPS/JSON", "Отдаёт курс пары по GET /v2/rate/<base>/<quote>, ключ не нужен")
+    Container(frankfurterApi, "Frankfurter v2", "api.frankfurter.dev, HTTPS/JSON", "Отдаёт курс валюты пользователя к USD по GET /v2/rate/<currency>/USD, ключ не нужен")
 }
 
 Deployment_Node(tunnelNode, "Публичный HTTPS-туннель", "адрес задаётся при запуске") {

@@ -10,19 +10,19 @@ Container_Boundary(app, "Hono HTTP-приложение (один процесс
 
     Component(webhookRouter, "presentation/telegram-webhook-router.mjs", "Presentation: маршрут вебхука", "POST /webhook (в составе httpApp — POST /telegram/webhook): сверяет X-Telegram-Bot-Api-Secret-Token с TELEGRAM_WEBHOOK_SECRET (иначе 401), читает JSON, берёт message ?? edited_message, при отсутствии chat.id отвечает 200 {} и пропускает апдейт, иначе вызывает telegramMessagesRouter.route({ chatId, text }) и отвечает 200 {}")
 
-    Component(messagesRouter, "presentation/telegram-messages-router.mjs", "Presentation: диспетчер команд", "route({ chatId, text }): берёт первое слово как команду и остальные как аргументы; /start (включая /start@bot) -> startMessageUseCase, /joke [категория] (включая /joke@bot) -> showJokeUseCase с category = args[0], /weather [город] (включая /weather@bot) -> showWeatherUseCase с city = args.join(' '), /help -> showCommandsUseCase, остальной текст -> echoMessageUseCase. Не читает update.* и не делает HTTP")
+    Component(messagesRouter, "presentation/telegram-messages-router.mjs", "Presentation: диспетчер команд", "route({ chatId, text }): берёт первое слово как команду и остальные как аргументы; /start (включая /start@bot) -> startMessageUseCase, /joke [категория] (включая /joke@bot) -> showJokeUseCase с category = args[0], /weather [город] (включая /weather@bot) -> showWeatherUseCase с city = args.join(' '), /convert [сумма] <валюта> -> convertCurrencyUseCase с массивом args, /help -> showCommandsUseCase, остальной текст -> echoMessageUseCase. Не читает update.* и не делает HTTP")
 
     Component(startUsecase, "application/start-message-use-case.mjs", "Application: команда /start", "execute({ chatId }): сразу отправляет приветствие из свойства greetingText через sendMessage, всегда возвращает null")
 
     Component(jokeUsecase, "application/show-joke-use-case.mjs", "Application: команда /joke", "execute({ chatId, category }): категория из второго слова команды сверяется с jokeApiClient.categories без учёта регистра (resolveCategory); нет категории -> Any; неизвестная -> ответ «Шуток с такой категорией нет» без запроса к API; иначе получает шутку через getRandomJoke(category) и сразу отправляет её; при сбое API отправляет fallbackText, а не 500; всегда возвращает null")
 
-    Component(commandsUsecase, "application/show-commands-use-case.mjs", "Application: команда /help", "execute({ chatId }): сразу отправляет commandsText — список команд и категорий шуток (категории берутся из jokeApiClient.categories), всегда возвращает null")
+    Component(commandsUsecase, "application/show-commands-use-case.mjs", "Application: команда /help", "execute({ chatId }): сразу отправляет commandsText — статический список команд, всегда возвращает null")
 
     Component(weatherUsecase, "application/show-weather-use-case.mjs", "Application: команда /weather", "execute({ chatId, city }): без города отправляет hintText; getCurrentWeather(city) -> DTO, null (город не найден) или ошибка; собирает текст buildWeatherText (место, температура, описание из словаря descriptions, влажность, ветер); при сбое API отправляет fallbackText, а не 500; всегда возвращает null")
 
     Component(echoUsecase, "application/echo-message-use-case.mjs", "Application: эхо", "execute({ chatId, text }): пустой текст игнорирует, иначе планирует sendMessage через replyDelayMs = 5000 мс. Всегда возвращает null")
 
-    Component(convertUsecase, "application/convert-currency-use-case.mjs", "Application: команда /convert", "execute({ chatId, args }): разбирает [сумма?] <из> <в> (запятая как разделитель, регистр не важен); пусто -> hintText, кривая форма -> invalidRequestText; getRate(from, to) -> DTO, null (неизвестная валюта) или ошибка; собирает buildRateText (сумма, курс, дата); при сбое API отправляет fallbackText, а не 500; всегда возвращает null")
+    Component(convertUsecase, "application/convert-currency-use-case.mjs", "Application: команда /convert", "execute({ chatId, args }): разбирает [сумма?] <валюта> и пересчитывает в USD (запятая как разделитель, регистр не важен); пусто -> hintText, кривая форма -> invalidRequestText; getRate(from, USD) -> DTO, null (неизвестная валюта) или ошибка; собирает buildRateText (сумма, курс, дата); при сбое API отправляет fallbackText, а не 500; всегда возвращает null")
 
     Component(adapter, "adapters/telegram-api-client.mjs", "Adapter: Telegram API client", "getUpdates(), sendMessage(), setWebhook(). Единственный слой, знающий HTTP, URL и формат ответов Telegram; наружу отдаёт DTO")
 
@@ -52,12 +52,11 @@ Rel(messagesRouter, commandsUsecase, "execute({ chatId }) для /help")
 Rel(messagesRouter, echoUsecase, "execute({ chatId, text }) для остального текста")
 Rel(webhookRouter, config, "читает TELEGRAM_WEBHOOK_SECRET")
 Rel(startUsecase, adapter, "sendMessage(chatId, greetingText) сразу")
-Rel(commandsUsecase, jokeAdapter, "categories для списка в /help")
 Rel(jokeUsecase, jokeAdapter, "getRandomJoke(category)")
 Rel(jokeUsecase, adapter, "sendMessage(chatId, text) сразу")
 Rel(weatherUsecase, weatherAdapter, "getCurrentWeather(city)")
 Rel(weatherUsecase, adapter, "sendMessage(chatId, текст погоды | fallbackText) сразу")
-Rel(convertUsecase, frankfurterAdapter, "getRate(from, to)")
+Rel(convertUsecase, frankfurterAdapter, "getRate(from, USD)")
 Rel(convertUsecase, adapter, "sendMessage(chatId, текст курса | fallbackText) сразу")
 Rel(commandsUsecase, adapter, "sendMessage(chatId, commandsText) сразу")
 Rel(echoUsecase, adapter, "sendMessage(chatId, text) через 5 с")
