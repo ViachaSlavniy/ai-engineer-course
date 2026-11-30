@@ -195,6 +195,8 @@ frankfurter.dev на `/convert` или списком команд на `/help`.
   - если `text` пустой/отсутствует — возвращает `null` и ничего не отправляет;
   - сам вызывает `telegramApiClient.sendMessage(...)`: сценарий «решить
     и отправить» принадлежит прикладному слою, презентация его не дублирует;
+  - текст ответа — `prefixText` («Я повторяю за тобой:») и исходный текст
+    на следующей строке; `prefixText` — свойство объекта, доступно тестам;
   - ответ уходит не сразу: через `replyDelayMs` после получения, чтобы запрос
     вебхука не ждал отправки.
 
@@ -422,7 +424,7 @@ Telegram Bot API
             -> /help -> showCommandsUseCase.execute({ chatId })
                  -> сразу -> telegramApiClient.sendMessage(chatId, showCommandsUseCase.commandsText)
             -> иначе -> echoMessageUseCase.execute({ chatId, text })
-                 -> через replyDelayMs -> telegramApiClient.sendMessage(chatId, text)
+                 -> через replyDelayMs -> telegramApiClient.sendMessage(chatId, "Я повторяю за тобой:\n" + text)
        -> 200 {}
 ```
 
@@ -634,7 +636,8 @@ Telegram Bot API
     пустой текст) → `200`, `sendMessage` с `showJokeUseCase.fallbackText`;
   - `/joke` при нормальном ответе → `200`, `sendMessage` с текстом шутки;
   - отложенный ответ: сразу после `execute` запроса нет, через `replyDelayMs` —
-    есть (в тесте `replyDelayMs` можно уменьшить).
+    есть (в тесте `replyDelayMs` можно уменьшить); текст начинается
+    с `echoMessageUseCase.prefixText`, исходное сообщение — следующей строкой.
 
 ## Соглашения кода
 
@@ -738,4 +741,6 @@ Telegram Bot API
   (`/convert 100 RUB`), цель всегда USD (свойство `targetCurrency`);
   старый формат `<из> <в>` больше не поддерживается, адаптер вызывается как
   `getRate(from, "USD")`, а «неизвестная валюта» относится только к валюте
-  пользователя.
+  пользователя;
+- эхо приходит с подписью `echoMessageUseCase.prefixText`
+  («Я повторяю за тобой:»), исходный текст — следующей строкой.

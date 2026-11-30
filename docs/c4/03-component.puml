@@ -20,7 +20,7 @@ Container_Boundary(app, "Hono HTTP-приложение (один процесс
 
     Component(weatherUsecase, "application/show-weather-use-case.mjs", "Application: команда /weather", "execute({ chatId, city }): без города отправляет hintText; getCurrentWeather(city) -> DTO, null (город не найден) или ошибка; собирает текст buildWeatherText (место, температура, описание из словаря descriptions, влажность, ветер); при сбое API отправляет fallbackText, а не 500; всегда возвращает null")
 
-    Component(echoUsecase, "application/echo-message-use-case.mjs", "Application: эхо", "execute({ chatId, text }): пустой текст игнорирует, иначе планирует sendMessage через replyDelayMs = 5000 мс. Всегда возвращает null")
+    Component(echoUsecase, "application/echo-message-use-case.mjs", "Application: эхо", "execute({ chatId, text }): пустой текст игнорирует, иначе планирует sendMessage(chatId, prefixText + перевод строки + text) через replyDelayMs = 5000 мс. Всегда возвращает null")
 
     Component(convertUsecase, "application/convert-currency-use-case.mjs", "Application: команда /convert", "execute({ chatId, args }): разбирает [сумма?] <валюта> и пересчитывает в USD (запятая как разделитель, регистр не важен); пусто -> hintText, кривая форма -> invalidRequestText; getRate(from, USD) -> DTO, null (неизвестная валюта) или ошибка; собирает buildRateText (сумма, курс, дата); при сбое API отправляет fallbackText, а не 500; всегда возвращает null")
 
@@ -59,7 +59,7 @@ Rel(weatherUsecase, adapter, "sendMessage(chatId, текст погоды | fall
 Rel(convertUsecase, frankfurterAdapter, "getRate(from, USD)")
 Rel(convertUsecase, adapter, "sendMessage(chatId, текст курса | fallbackText) сразу")
 Rel(commandsUsecase, adapter, "sendMessage(chatId, commandsText) сразу")
-Rel(echoUsecase, adapter, "sendMessage(chatId, text) через 5 с")
+Rel(echoUsecase, adapter, "sendMessage(chatId, prefixText + text) через 5 с")
 Rel(adapter, config, "читает BOT_TOKEN и TELEGRAM_WEBHOOK_SECRET")
 Rel(adapter, telegram, "HTTPS / JSON")
 Rel(jokeAdapter, jokeApi, "HTTPS / JSON")
