@@ -1,4 +1,4 @@
-@startuml UC_Weather
+@startuml UC_ShowWeather
 title Сценарий — Текущая погода в городе (/weather)
 
 actor "Пользователь" as user

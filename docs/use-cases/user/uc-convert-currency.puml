@@ -1,4 +1,4 @@
-@startuml UC_Convert
+@startuml UC_ConvertCurrency
 title Сценарий — Пересчёт суммы между валютами (/convert)
 
 actor "Пользователь" as user

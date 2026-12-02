@@ -1,7 +1,7 @@
 @startuml 03-component
 !include <C4/C4_Component>
 
-title C4 — Уровень 3: Компоненты контейнера «Hono HTTP-приложение»
+title C4 — Уровень 3: Компоненты целевого контейнера (TO BE)\nHono HTTP-приложение: /start, /convert, /weather и ответ по умолчанию
 
 ' Слои: цвет тега на компоненте + подпись в легенде (SHOW_LEGEND в конце файла)
 AddElementTag("presentation", $bgColor="#1168BD", $fontColor="#FFFFFF", $borderColor="#0B4F8F", $legendText="Presentation — приём HTTP, проверка запроса и выбор сценария")
@@ -17,92 +17,81 @@ AddBoundaryTag("adapterLayer", $bgColor="#F9F2ED", $borderColor="#8D6E63", $font
 LAYOUT_TOP_DOWN()
 
 Container_Boundary(app, "Hono HTTP-приложение (один процесс Node.js)") {
-    Component(index, "index.mjs", "Точка входа / composition root", "Читает PORT (по умолчанию 3002), собирает webhookUrl, вызывает serve({ fetch: httpApp.fetch, port }), при старте регистрирует вебхук через telegramApiClient.setWebhook() и логирует результат в console", $tags="composition")
+    Component(index, "index.mjs", "Точка входа / composition root", "Читает PORT (по умолчанию 3002), собирает webhookUrl, вызывает serve({ fetch: httpApp.fetch, port }), при старте регистрирует вебхук через telegramApiClient.setWebhook()", $tags="composition")
 
     Boundary(presentationLayer, "Presentation — HTTP-вход и маршрутизация", $tags="presentationLayer") {
         Component(httpApp, "presentation/http-app.mjs", "Hono-приложение", "Создаёт httpApp, монтирует telegramWebhookRouter по пути /telegram, задаёт notFound: 404 { message, code }", $tags="presentation")
 
-        Component(webhookRouter, "presentation/telegram-webhook-router.mjs", "Маршрут вебхука", "POST /webhook (в составе httpApp — POST /telegram/webhook): сверяет X-Telegram-Bot-Api-Secret-Token с TELEGRAM_WEBHOOK_SECRET (иначе 401), читает JSON, берёт message ?? edited_message, при отсутствии chat.id отвечает 200 {} и пропускает апдейт, иначе вызывает telegramMessagesRouter.route({ chatId, text }) и отвечает 200 {}", $tags="presentation")
+        Component(webhookRouter, "presentation/telegram-webhook-router.mjs", "Маршрут вебхука", "POST /webhook (в составе httpApp — POST /telegram/webhook): сверяет X-Telegram-Bot-Api-Secret-Token с секретом (иначе 401), читает JSON, берёт только update.message — новое сообщение; достаёт chatId, text и userName из message.from.first_name; правки и апдейты без нового сообщения подтверждает 200 {} и пропускает; иначе вызывает telegramMessagesRouter.route({ chatId, text, userName })", $tags="presentation")
 
-        Component(messagesRouter, "presentation/telegram-messages-router.mjs", "Диспетчер команд", "route({ chatId, text }): берёт первое слово как команду и остальные как аргументы; /start (включая /start@bot) -> startMessageUseCase, /joke [категория] (включая /joke@bot) -> showJokeUseCase с category = args[0], /weather [город] (включая /weather@bot) -> showWeatherUseCase с city = args.join(' '), /convert [сумма] <валюта> -> convertCurrencyUseCase с массивом args, /help -> showCommandsUseCase, остальной текст -> echoMessageUseCase. Не читает update.* и не делает HTTP", $tags="presentation")
+        Component(messagesRouter, "presentation/telegram-messages-router.mjs", "Диспетчер команд", "route({ chatId, text, userName }): команда — первое слово в нижнем регистре без суффикса @bot, остальные слова — аргументы; /start → startMessageUseCase, /convert → convertCurrencyUseCase с массивом args, /weather → showWeatherUseCase с city = args.join(' '); всё остальное, включая неизвестные команды и сообщения без текста, → defaultReplyUseCase. Не читает update.* и не делает HTTP", $tags="presentation")
     }
 
     Boundary(applicationLayer, "Application — бизнес-сценарии (use cases)", $tags="applicationLayer") {
-        Component(startUsecase, "application/start-message-use-case.mjs", "Команда /start", "execute({ chatId }): сразу отправляет приветствие из свойства greetingText через sendMessage, всегда возвращает null", $tags="application")
+        Component(startUsecase, "application/start-message-use-case.mjs", "Команда /start", "execute({ chatId, userName }): сразу отправляет приветствие с обращением по имени и примеры /convert 100 USD EUR и /weather Минск; без имени — приветствие без обращения; всегда возвращает null", $tags="application")
 
-        Component(jokeUsecase, "application/show-joke-use-case.mjs", "Команда /joke", "execute({ chatId, category }): категория из второго слова команды сверяется с jokeApiClient.categories без учёта регистра (resolveCategory); нет категории -> Any; неизвестная -> ответ «Шуток с такой категорией нет» без запроса к API; иначе получает шутку через getRandomJoke(category) и сразу отправляет её; при сбое API отправляет fallbackText, а не 500; всегда возвращает null", $tags="application")
+        Component(convertUsecase, "application/convert-currency-use-case.mjs", "Команда /convert", "execute({ chatId, args }): разбирает формат «сумма, из валюты, в валюту»; сумма — положительное число с точкой или запятой, коды валют — ISO 4217 в любом регистре; совпадение валют — курс 1; getRate(из, в) → DTO, null (неизвестная валюта) или ошибка; неверная форма → «Не понял запрос» и подсказка формата, null → «Не знаю такую валюту (…)» и подсказка, сбой API → «Сервис курсов сейчас недоступен, попробуй позже»; успех — результат пересчёта, курс и дата курса; всегда возвращает null", $tags="application")
 
-        Component(commandsUsecase, "application/show-commands-use-case.mjs", "Команда /help", "execute({ chatId }): сразу отправляет commandsText — статический список команд, всегда возвращает null", $tags="application")
+        Component(weatherUsecase, "application/show-weather-use-case.mjs", "Команда /weather", "execute({ chatId, city }): город — весь хвост команды; без города → «Не указан город» и подсказка формата; getCurrentWeather(city) → DTO, null (город не найден) или ошибка; null → «Не нашёл город …» и подсказка, сбой API → «Сервис погоды сейчас недоступен, попробуй позже»; успех — город и страна, местное время, описание на русском, температура, ощущаемая температура, ветер и влажность; всегда возвращает null", $tags="application")
 
-        Component(weatherUsecase, "application/show-weather-use-case.mjs", "Команда /weather", "execute({ chatId, city }): без города отправляет hintText; getCurrentWeather(city) -> DTO, null (город не найден) или ошибка; собирает текст buildWeatherText (место, температура, описание из словаря descriptions, влажность, ветер); при сбое API отправляет fallbackText, а не 500; всегда возвращает null", $tags="application")
-
-        Component(echoUsecase, "application/echo-message-use-case.mjs", "Эхо", "execute({ chatId, text }): пустой текст игнорирует, иначе планирует sendMessage(chatId, prefixText + перевод строки + text) через replyDelayMs = 5000 мс. Всегда возвращает null", $tags="application")
-
-        Component(convertUsecase, "application/convert-currency-use-case.mjs", "Команда /convert", "execute({ chatId, args }): разбирает [сумма?] <валюта> и пересчитывает в USD (запятая как разделитель, регистр не важен); пусто -> hintText, кривая форма -> invalidRequestText; getRate(from, USD) -> DTO, null (неизвестная валюта) или ошибка; собирает buildRateText (сумма, курс, дата); при сбое API отправляет fallbackText, а не 500; всегда возвращает null", $tags="application")
+        Component(defaultReplyUsecase, "application/default-reply-use-case.mjs", "Ответ по умолчанию", "execute({ chatId }): сразу отправляет обязательную фразу «Рад буду помочь, выбери команду:» и список из двух команд — /convert и /weather с примерами; /start в списке не повторяется; всегда возвращает null", $tags="application")
     }
 
     Boundary(adapterLayer, "Adapters — общение с внешними данными", $tags="adapterLayer") {
-        Component(adapter, "adapters/telegram-api-client.mjs", "Telegram API client", "getUpdates(), sendMessage(), setWebhook(). Единственный слой, знающий HTTP, URL и формат ответов Telegram; наружу отдаёт DTO", $tags="adapter")
+        Component(telegramAdapter, "adapters/telegram-api-client.mjs", "Telegram API client", "sendMessage(chatId, text) и setWebhook(webhookUrl): единственный слой, знающий HTTP, URL и формат ответов Telegram; наружу отдаёт DTO; токен берёт из конфигурации", $tags="adapter")
 
-        Component(jokeAdapter, "adapters/joke-api-client.mjs", "Joke API client", "getRandomJoke(category = 'Any'): GET https://v2.jokeapi.dev/joke/<category>?safe-mode, сводит single и twopart к DTO { text }; публикует список categories (Programming, Miscellaneous, Dark, Pun, Spooky, Christmas); ключ не нужен", $tags="adapter")
+        Component(frankfurterAdapter, "adapters/frankfurter-api-client.mjs", "Frankfurter API client", "getRate(base, quote): GET https://api.frankfurter.dev/v2/rate/{base}/{quote} → DTO { base, quote, rate, date }; null при HTTP 422 (неизвестная валюта); ключ не нужен", $tags="adapter")
 
-        Component(weatherAdapter, "adapters/weather-api-client.mjs", "Weather API client", "getCurrentWeather(city): GET https://wttr.in/<city>?format=j1 с User-Agent: telegram-echo-bot; current_condition/nearest_area -> DTO { city, country, temperatureC, feelsLikeC, description, humidity, windKmph, windDirection }; null, если тело содержит 'location not found'; ключ не нужен", $tags="adapter")
-
-        Component(frankfurterAdapter, "adapters/frankfurter-api-client.mjs", "Frankfurter API client", "getRate(base, quote): GET https://api.frankfurter.dev/v2/rate/<base>/<quote> -> DTO { base, quote, rate, date }; null при HTTP 422 (неизвестная валюта); ключ не нужен", $tags="adapter")
+        Component(weatherAdapter, "adapters/weather-api-client.mjs", "WeatherAPI.com client", "getCurrentWeather(city): GET https://api.weatherapi.com/v1/current.json?key={ключ}&q={город}&lang=ru → DTO { city, country, localtime, temperatureC, feelsLikeC, description, windKph, humidity }; null при HTTP 400 и коде 1006 (город не найден); 401, код 2006 и прочие ошибки → Error; ключ не покидает адаптер", $tags="adapter")
     }
 }
 
-Component(config, "token.mjs", "Конфигурация (корень репозитория)", "BOT_TOKEN и TELEGRAM_WEBHOOK_SECRET", $tags="composition")
+Component(config, "Конфигурация секретов", "Файл вне git / переменные окружения", "BOT_TOKEN, TELEGRAM_WEBHOOK_SECRET, WEATHER_API_KEY; в репозитории только шаблон с заглушками", $tags="composition")
 
 System_Ext(telegram, "Telegram Bot API", "api.telegram.org")
-System_Ext(jokeApi, "JokeAPI", "v2.jokeapi.dev")
-System_Ext(weatherApi, "wttr.in", "wttr.in")
 System_Ext(frankfurterApi, "Frankfurter", "api.frankfurter.dev")
+System_Ext(weatherApi, "WeatherAPI.com", "api.weatherapi.com")
 
 Rel(index, httpApp, "serve({ fetch: httpApp.fetch, port })")
-Rel(index, adapter, "setWebhook(webhookUrl) при старте")
+Rel(index, telegramAdapter, "setWebhook(webhookUrl) при старте")
 Rel(httpApp, webhookRouter, "route('/telegram', ...)")
-Rel(webhookRouter, messagesRouter, "route({ chatId, text })")
-Rel(messagesRouter, startUsecase, "execute({ chatId }) для /start")
-Rel(messagesRouter, jokeUsecase, "execute({ chatId, category }) для /joke")
-Rel(messagesRouter, weatherUsecase, "execute({ chatId, city }) для /weather")
+Rel(webhookRouter, messagesRouter, "route({ chatId, text, userName })")
+Rel(messagesRouter, startUsecase, "execute({ chatId, userName }) для /start")
 Rel(messagesRouter, convertUsecase, "execute({ chatId, args }) для /convert")
-Rel(messagesRouter, commandsUsecase, "execute({ chatId }) для /help")
-Rel(messagesRouter, echoUsecase, "execute({ chatId, text }) для остального текста")
-Rel(webhookRouter, config, "читает TELEGRAM_WEBHOOK_SECRET")
-Rel(startUsecase, adapter, "sendMessage(chatId, greetingText) сразу")
-Rel(jokeUsecase, jokeAdapter, "getRandomJoke(category)")
-Rel(jokeUsecase, adapter, "sendMessage(chatId, text) сразу")
+Rel(messagesRouter, weatherUsecase, "execute({ chatId, city }) для /weather")
+Rel(messagesRouter, defaultReplyUsecase, "execute({ chatId }) для остального, включая сообщения без текста")
+Rel(startUsecase, telegramAdapter, "sendMessage(chatId, приветствие) сразу")
+Rel(convertUsecase, frankfurterAdapter, "getRate(из, в)")
+Rel(convertUsecase, telegramAdapter, "sendMessage(chatId, результат | подсказка) сразу")
 Rel(weatherUsecase, weatherAdapter, "getCurrentWeather(city)")
-Rel(weatherUsecase, adapter, "sendMessage(chatId, текст погоды | fallbackText) сразу")
-Rel(convertUsecase, frankfurterAdapter, "getRate(from, USD)")
-Rel(convertUsecase, adapter, "sendMessage(chatId, текст курса | fallbackText) сразу")
-Rel(commandsUsecase, adapter, "sendMessage(chatId, commandsText) сразу")
-Rel(echoUsecase, adapter, "sendMessage(chatId, prefixText + text) через 5 с")
-Rel(adapter, config, "читает BOT_TOKEN и TELEGRAM_WEBHOOK_SECRET")
-Rel(adapter, telegram, "HTTPS / JSON")
-Rel(jokeAdapter, jokeApi, "HTTPS / JSON")
-Rel(weatherAdapter, weatherApi, "HTTPS / JSON")
+Rel(weatherUsecase, telegramAdapter, "sendMessage(chatId, погода | подсказка) сразу")
+Rel(defaultReplyUsecase, telegramAdapter, "sendMessage(chatId, список команд) сразу")
+Rel(telegramAdapter, config, "читает BOT_TOKEN")
+Rel(weatherAdapter, config, "читает WEATHER_API_KEY")
+Rel(telegramAdapter, telegram, "HTTPS / JSON")
 Rel(frankfurterAdapter, frankfurterApi, "HTTPS / JSON")
+Rel(weatherAdapter, weatherApi, "HTTPS / JSON")
 Rel(telegram, httpApp, "POST /telegram/webhook", "HTTPS + secret-token")
 
-note right of adapter
-  getUpdates() оставлен для polling-режима
-  и в текущем вебхук-сценарии не вызывается.
-end note
-
-note bottom of webhookRouter
-  Роутер импортирует TELEGRAM_WEBHOOK_SECRET напрямую
-  из token.mjs — секрет не передаётся параметром.
-  message ?? edited_message: правка сообщения обрабатывается
-  как обычное сообщение. Апдейты без чата (channel_post и т.п.)
-  подтверждаются 200 {} и пропускаются.
+note right of webhookRouter
+  Правка сообщения (edited_message) и прочие апдейты
+  без нового сообщения подтверждаются 200 {} и
+  игнорируются — ТЗ, FR-1.4.
+  Сообщение без текста (стикер, фото) не теряется:
+  оно уходит в ответ по умолчанию — ТЗ, AC-4.
 end note
 
 note bottom of adapterLayer
-  Направление зависимостей: Presentation -> Application -> Adapters.
+  Направление зависимостей: Presentation → Application → Adapters.
   Обратных импортов нет: use case не знает про Hono,
   адаптер не знает ни про use case, ни про маршруты.
+  Секреты приходят из конфигурации, ключ WeatherAPI
+  не покидает адаптер и не попадает в ответы.
+end note
+
+note bottom of config
+  В репозитории только шаблон с заглушками:
+  token.mjs и .env перечислены в .gitignore.
 end note
 
 SHOW_LEGEND()

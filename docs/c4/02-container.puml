@@ -1,34 +1,42 @@
 @startuml 02-container
 !include <C4/C4_Container>
 
-title C4 — Уровень 2: Контейнеры\nTelegram Echo Bot
+title C4 — Уровень 2: Контейнеры целевой системы (TO BE)\nTelegram-бот: конвертер валют и погода\nпо docs/specs и docs/use-cases
 LAYOUT_LEFT_RIGHT()
 
-Person(user, "Пользователь Telegram", "Пишет боту текстовые сообщения")
+Person(user, "Пользователь Telegram", "Пишет боту в личный чат или в группу")
 
-System_Boundary(system, "Telegram Echo Bot") {
-    Container(app, "Hono HTTP-приложение", "Node.js 22+, ESM, Hono 4, @hono/node-server", "Один процесс: index.mjs, presentation/http-app.mjs, presentation/telegram-webhook-router.mjs, presentation/telegram-messages-router.mjs, application и adapters. Слушает PORT (по умолчанию 3002), принимает POST /telegram/webhook")
+System_Boundary(system, "Telegram-бот: конвертер валют и погода") {
+    Container(app, "Hono HTTP-приложение", "Node.js 22+, ESM, Hono 4, @hono/node-server", "Один процесс: index.mjs, маршруты вебхука и команд, use cases /start, /convert, /weather и ответа по умолчанию, адаптеры Telegram, Frankfurter и WeatherAPI.com. Слушает PORT (по умолчанию 3002), принимает POST /telegram/webhook")
 }
 
 System_Ext(telegram, "Telegram Bot API", "api.telegram.org: доставка вебхуков и отправка сообщений")
-System_Ext(jokeApi, "JokeAPI", "v2.jokeapi.dev: случайные шутки, JSON, без ключа")
-System_Ext(weatherApi, "wttr.in", "wttr.in: текущая погода по городу, JSON, без ключа")
-System_Ext(frankfurterApi, "Frankfurter", "api.frankfurter.dev: справочные курсы валют, JSON, без ключа; бот берёт курс к USD")
+System_Ext(frankfurterApi, "Frankfurter", "api.frankfurter.dev: справочные курсы валют, JSON, без ключа")
+System_Ext(weatherApi, "WeatherAPI.com", "api.weatherapi.com: текущая погода, JSON, персональный API-ключ")
 System_Ext(tunnel, "Публичный HTTPS-туннель", "TLS-терминация и проксирование на localhost:3002")
+Container_Ext(secrets, "Секреты окружения", "Переменные окружения / файл вне git", "BOT_TOKEN, TELEGRAM_WEBHOOK_SECRET, WEATHER_API_KEY; в репозитории только шаблон с заглушками")
 
 Rel(user, telegram, "Пишет сообщение боту")
 Rel(telegram, tunnel, "POST /telegram/webhook", "HTTPS, secret-token")
 Rel(tunnel, app, "Проксирует запрос на порт 3002", "HTTP")
 Rel(app, telegram, "sendMessage, setWebhook", "HTTPS, JSON")
-Rel(app, jokeApi, "GET /joke/<category>?safe-mode", "HTTPS, JSON")
-Rel(app, weatherApi, "GET /<city>?format=j1", "HTTPS, JSON")
-Rel(app, frankfurterApi, "GET /v2/rate/<currency>/USD", "HTTPS, JSON")
+Rel(app, frankfurterApi, "GET /v2/rate/{из}/{в}", "HTTPS, JSON")
+Rel(app, weatherApi, "GET /v1/current.json?q={город}&lang=ru", "HTTPS, JSON, API-ключ")
+Rel(app, secrets, "читает секреты при старте")
 Rel(telegram, user, "Доставляет ответ")
 
 note right of tunnel
-  Реальный адрес туннеля в коде не указан:
-  в src/index.mjs стоит плейсхолдер «АДРЕС_ТУННЕЛЯ»,
-  его нужно заменить на реальный HTTPS-адрес.
+  Реальный адрес туннеля задаётся при запуске:
+  webhookUrl в src/index.mjs должен быть заменён
+  на рабочий HTTPS-адрес, иначе регистрация
+  вебхука не сработает.
+end note
+
+note right of secrets
+  Ключ WeatherAPI не выводится пользователю
+  и не попадает в ответы бота.
+  Токен бота и секрет вебхука лежат там же,
+  а не в репозитории.
 end note
 
 SHOW_LEGEND()

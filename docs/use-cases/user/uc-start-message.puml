@@ -1,4 +1,4 @@
-@startuml UC_Start
+@startuml UC_StartMessage
 title Сценарий — Приветствие нового пользователя (/start)
 
 actor "Пользователь" as user

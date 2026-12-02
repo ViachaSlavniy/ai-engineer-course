@@ -1,34 +1,35 @@
 @startuml 01-context
 !include <C4/C4_Context>
 
-title C4 — Уровень 1: Контекст системы\nTelegram Echo Bot
+title C4 — Уровень 1: Контекст целевой системы (TO BE)\nTelegram-бот: конвертер валют и погода
 LAYOUT_LEFT_RIGHT()
 
-Person(user, "Пользователь Telegram", "Пишет боту текстовые сообщения в личном чате или группе")
+Person(user, "Пользователь Telegram", "Пишет боту в личный чат или в группу; пользуется командами /start, /convert и /weather")
 
-System(bot, "Telegram Echo Bot", "Hono-приложение на Node.js: принимает вебхук Telegram, проверяет secret-token, приветствует по /start, присылает шутку по /joke, показывает погоду по /weather, конвертирует сумму в USD по /convert, показывает список команд по /help и отвечает эхом на текст сообщения с задержкой 5 секунд")
+System(bot, "Telegram-бот: конвертер валют и погода", "Hono-приложение на Node.js: принимает вебхук Telegram, приветствует по /start с обращением по имени, пересчитывает сумму из одной валюты в другую по /convert, показывает текущую погоду по /weather {город}, на любое другое сообщение отвечает списком команд")
 
 System_Ext(telegram, "Telegram Bot API", "Облачный API Telegram: доставляет апдейты по вебхуку и отправляет сообщения от имени бота")
 
-System_Ext(jokeApi, "JokeAPI (jokeapi.dev)", "Внешний API случайных шуток: GET /joke/<category>?safe-mode, JSON, без ключа")
+System_Ext(frankfurterApi, "Frankfurter", "Справочные курсы валют центральных банков: GET /v2/rate/{из}/{в}, JSON, без ключа")
 
-System_Ext(weatherApi, "wttr.in", "Внешний сервис погоды: GET /<city>?format=j1, JSON, без ключа")
-
-System_Ext(frankfurterApi, "Frankfurter", "Справочные курсы валют: GET /v2/rate/<base>/<quote>, JSON, без ключа; бот запрашивает курс валюты пользователя к USD")
+System_Ext(weatherApi, "WeatherAPI.com", "Текущая погода по городу: GET /v1/current.json, JSON, персональный API-ключ")
 
 Rel(user, telegram, "Отправляет сообщение боту")
 Rel(telegram, bot, "POST /telegram/webhook", "HTTPS, JSON, X-Telegram-Bot-Api-Secret-Token")
 Rel(bot, telegram, "sendMessage, setWebhook", "HTTPS, JSON")
-Rel(bot, jokeApi, "getRandomJoke", "HTTPS, JSON")
-Rel(bot, weatherApi, "getCurrentWeather", "HTTPS, JSON")
-Rel(bot, frankfurterApi, "getRate", "HTTPS, JSON")
+Rel(bot, frankfurterApi, "getRate(из, в)", "HTTPS, JSON")
+Rel(bot, weatherApi, "getCurrentWeather(город)", "HTTPS, JSON, ключ в параметре key")
 Rel(telegram, user, "Доставляет ответ")
 
 note right of bot
-  Состояния и БД нет.
-  Offset не используется: работа идёт через вебхук.
-  URL вебхука задаётся в src/index.mjs;
-  сейчас там плейсхолдер «АДРЕС_ТУННЕЛЯ».
+  Целевое состояние по docs/specs и docs/use-cases.
+  БД, состояний и очередей нет.
+  Команды: /start, /convert {сумма} {из} {в}, /weather {город}.
+  Эха, /joke и /help в целевой версии нет: любое
+  сообщение вне трёх команд получает ответ по умолчанию
+  со списком команд.
+  Токен бота, секрет вебхука и ключ WeatherAPI
+  хранятся вне репозитория (переменные окружения).
 end note
 
 SHOW_LEGEND()
