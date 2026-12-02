@@ -1,0 +1,72 @@
+@startuml UC_Convert
+title Сценарий — Пересчёт суммы между валютами (/convert)
+
+actor "Пользователь" as user
+participant "Бот" as bot
+
+== Запрос на конвертацию ==
+
+user -> bot : "/convert <сумма> <из валюты> <в валюту>"
+activate bot
+
+alt Сумма и валюты распознаны
+    note right of bot
+        Пример: /convert 100 usd eur
+    end note
+    bot --> user : "💱 100 USD = 89.318 EUR"
+    bot --> user : "Курс на 2026-11-10: 1 USD = 0.89318 EUR"
+else Исходная и целевая валюты совпадают
+    note right of bot
+        Пример: /convert 100 USD USD
+    end note
+    bot --> user : "💱 100 USD = 100 USD"
+    bot --> user : "Курс на 2026-11-10: 1 USD = 1 USD"
+else Формат запроса нарушен
+    note right of bot
+        Примеры: /convert,
+        /convert abc USD EUR,
+        /convert 100 USD
+    end note
+    bot --> user : "🤔 Не понял запрос."
+    bot --> user : "Формат: /convert <сумма> <из валюты> <в валюту>\nНапример: /convert 100 USD EUR"
+else Сервис курсов не знает валюту
+    note right of bot
+        Пример: /convert 100 USD XXX
+    end note
+    bot --> user : "❌ Не знаю такую валюту (XXX)."
+    bot --> user : "Формат: /convert <сумма> <из валюты> <в валюту>\nНапример: /convert 100 USD EUR"
+else Сервис курсов недоступен
+    note right of bot
+        Для пользователя исход один:
+        сервис не ответил или ответил ошибкой
+    end note
+    bot --> user : "⚠️ Сервис курсов сейчас недоступен, попробуй позже."
+end
+
+deactivate bot
+
+note right of bot
+    Сумма — положительное число, дробная часть
+    через точку или запятую: 12.5 или 12,5.
+    Валюты — трёхбуквенные коды ISO 4217,
+    регистр не важен: usd = USD.
+    Результат округляется не более чем до
+    4 знаков, разряды разделяются: 1,152.375
+end note
+
+note over user, bot
+    Курс и дату бот получает из сервиса
+    Frankfurter — справочный курс, который
+    обновляется примерно раз в день. В выходные
+    и праздники дата курса может отличаться
+    от сегодняшней.
+    Совпадение валют — не ошибка: курс 1
+end note
+
+note over user, bot
+    Команда не зависит от регистра, а в группе
+    имя бота не мешает ответу:
+    /convert@ИмяБота 100 USD EUR
+end note
+
+@enduml

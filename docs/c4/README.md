@@ -8,7 +8,7 @@
 | --- | --- | --- |
 | [`01-context.puml`](01-context.puml) | L1 — контекст | Пользователь, сам бот и Telegram Bot API; границы системы |
 | [`02-container.puml`](02-container.puml) | L2 — контейнеры | Единственный контейнер — Hono-приложение на Node.js, плюс Telegram API и HTTPS-туннель |
-| [`03-component.puml`](03-component.puml) | L3 — компоненты | `index.mjs` → `http-app.mjs` → `telegram-webhook-router.mjs` → `telegram-messages-router.mjs` → use cases → adapters, конфигурация `token.mjs` |
+| [`03-component.puml`](03-component.puml) | L3 — компоненты | `index.mjs` → `http-app.mjs` → `telegram-webhook-router.mjs` → `telegram-messages-router.mjs` → use cases → adapters, конфигурация `token.mjs`; слои выделены рамками и цветом: Presentation (синий), Application (зелёный), Adapters (коричневый), composition root и конфигурация (серый) |
 | [`04-deployment.puml`](04-deployment.puml) | Deployment | Узлы: устройство пользователя, облако Telegram, туннель, машина с процессом Node.js на порту 3002 |
 
 PNG в репозитории не лежат: диаграммы рендерятся из `.puml` любым из способов ниже.
