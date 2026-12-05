@@ -1,0 +1,54 @@
+@startuml 03-component-start-message-default-reply
+!include <C4/C4_Component>
+
+title C4 — Уровень 3: команда /start и ответ по умолчанию\nПростые сценарии с общим путём через вебхук и Telegram
+
+AddElementTag("presentation", $bgColor="#1168BD", $fontColor="#FFFFFF", $borderColor="#0B4F8F", $legendText="Presentation — приём HTTP, разбор команды, тексты ответов")
+AddElementTag("application", $bgColor="#2E7D32", $fontColor="#FFFFFF", $borderColor="#1B5E20", $legendText="Application — валидация входа и бизнес-сценарии (use cases)")
+AddElementTag("adapter", $bgColor="#8D6E63", $fontColor="#FFFFFF", $borderColor="#5D4037", $legendText="Adapters — общение с внешними данными")
+
+AddBoundaryTag("presentationLayer", $bgColor="#E8F1FB", $borderColor="#1168BD", $fontColor="#0B4F8F")
+AddBoundaryTag("applicationLayer", $bgColor="#EDF7ED", $borderColor="#2E7D32", $fontColor="#1B5E20")
+AddBoundaryTag("adapterLayer", $bgColor="#F9F2ED", $borderColor="#8D6E63", $fontColor="#5D4037")
+
+LAYOUT_TOP_DOWN()
+
+System_Ext(telegram, "Telegram Bot API", "api.telegram.org")
+
+Container_Boundary(app, "Hono HTTP-приложение") {
+    Boundary(presentationLayer, "Presentation", $tags="presentationLayer") {
+        Component(httpApp, "presentation/http-app.mjs", "Hono-приложение", "Монтирует telegramWebhookRouter по пути /telegram и задаёт notFound", $tags="presentation")
+        Component(webhookRouter, "presentation/telegram-webhook-router.mjs", "Маршрут вебхука", "POST /telegram/webhook: проверяет secret-token, берёт update.message и вызывает telegramMessagesRouter.route({ chatId, text, userName })", $tags="presentation")
+        Component(messagesRouter, "presentation/telegram-messages-router.mjs", "Диспетчер команд", "/start → startMessageUseCase, всё остальное, включая сообщения без текста, → defaultReplyUseCase", $tags="presentation")
+        Component(startPresenter, "presentation/start-message-presenter.mjs", "Презентер /start", "buildGreetingText(userName): приветствие с обращением по имени или без него и примеры /convert и /weather", $tags="presentation")
+        Component(defaultReplyPresenter, "presentation/default-reply-presenter.mjs", "Презентер ответа по умолчанию", "buildCommandsText(): фраза «Рад буду помочь, выбери команду:» и список /convert и /weather без /start", $tags="presentation")
+    }
+
+    Boundary(applicationLayer, "Application", $tags="applicationLayer") {
+        Component(startUsecase, "application/start-message-use-case.mjs", "Команда /start", "execute({ chatId, userName }): берёт текст из startMessagePresenter и сразу отправляет его", $tags="application")
+        Component(defaultReplyUsecase, "application/default-reply-use-case.mjs", "Ответ по умолчанию", "execute({ chatId }): берёт текст из defaultReplyPresenter и сразу отправляет его", $tags="application")
+    }
+
+    Boundary(adapterLayer, "Adapters", $tags="adapterLayer") {
+        Component(telegramAdapter, "adapters/telegram-api-client.mjs", "Telegram API client", "sendMessage(chatId, text): HTTP к Telegram API, DTO наружу, токен из token.mjs", $tags="adapter")
+    }
+}
+
+Rel(telegram, httpApp, "POST /telegram/webhook", "HTTPS + secret-token")
+Rel(httpApp, webhookRouter, "route('/telegram', ...)")
+Rel(webhookRouter, messagesRouter, "route({ chatId, text, userName })")
+Rel(messagesRouter, startUsecase, "execute({ chatId, userName }) для /start")
+Rel(startUsecase, startPresenter, "buildGreetingText(userName)")
+Rel(messagesRouter, defaultReplyUsecase, "execute({ chatId }) для остального")
+Rel(defaultReplyUsecase, defaultReplyPresenter, "buildCommandsText()")
+Rel(startUsecase, telegramAdapter, "sendMessage(chatId, приветствие) сразу")
+Rel(defaultReplyUsecase, telegramAdapter, "sendMessage(chatId, список команд) сразу")
+Rel(telegramAdapter, telegram, "HTTPS / JSON")
+
+note bottom of app
+  /start и ответ по умолчанию объединены: у сценариев мало логики
+  и общий путь до Telegram. /convert и /weather — на отдельных L3-диаграммах.
+end note
+
+SHOW_LEGEND()
+@enduml

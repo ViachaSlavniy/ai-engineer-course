@@ -1,0 +1,53 @@
+@startuml 03-component-convert-currency
+!include <C4/C4_Component>
+
+title C4 — Уровень 3: команда /convert\nПересчёт суммы между валютами
+
+AddElementTag("presentation", $bgColor="#1168BD", $fontColor="#FFFFFF", $borderColor="#0B4F8F", $legendText="Presentation — приём HTTP, разбор команды, тексты ответов")
+AddElementTag("application", $bgColor="#2E7D32", $fontColor="#FFFFFF", $borderColor="#1B5E20", $legendText="Application — валидация входа и бизнес-сценарии (use cases)")
+AddElementTag("adapter", $bgColor="#8D6E63", $fontColor="#FFFFFF", $borderColor="#5D4037", $legendText="Adapters — общение с внешними данными")
+
+AddBoundaryTag("presentationLayer", $bgColor="#E8F1FB", $borderColor="#1168BD", $fontColor="#0B4F8F")
+AddBoundaryTag("applicationLayer", $bgColor="#EDF7ED", $borderColor="#2E7D32", $fontColor="#1B5E20")
+AddBoundaryTag("adapterLayer", $bgColor="#F9F2ED", $borderColor="#8D6E63", $fontColor="#5D4037")
+
+LAYOUT_TOP_DOWN()
+
+System_Ext(telegram, "Telegram Bot API", "api.telegram.org")
+System_Ext(frankfurterApi, "Frankfurter", "api.frankfurter.dev")
+
+Container_Boundary(app, "Hono HTTP-приложение") {
+    Boundary(presentationLayer, "Presentation", $tags="presentationLayer") {
+        Component(httpApp, "presentation/http-app.mjs", "Hono-приложение", "Монтирует telegramWebhookRouter по пути /telegram и задаёт notFound", $tags="presentation")
+        Component(webhookRouter, "presentation/telegram-webhook-router.mjs", "Маршрут вебхука", "POST /telegram/webhook: проверяет secret-token, берёт update.message и вызывает telegramMessagesRouter.route({ chatId, text, userName })", $tags="presentation")
+        Component(messagesRouter, "presentation/telegram-messages-router.mjs", "Диспетчер команд", "Для /convert разбирает поля { amount, from, to, argsCount } и вызывает convertCurrencyUseCase.execute(...); валидацию выполняет use case", $tags="presentation")
+        Component(convertPresenter, "presentation/convert-currency-presenter.mjs", "Презентер /convert", "buildInvalidRequestText, buildUnknownCurrencyText, buildFallbackText, buildRateText: тексты ответа и форматирование чисел", $tags="presentation")
+    }
+
+    Boundary(applicationLayer, "Application", $tags="applicationLayer") {
+        Component(convertUsecase, "application/convert-currency-use-case.mjs", "Команда /convert", "execute({ chatId, amount, from, to, argsCount }): validateRequest проверяет формат и значения, getRate получает курс, текст берётся из convertCurrencyPresenter; всегда возвращает null", $tags="application")
+    }
+
+    Boundary(adapterLayer, "Adapters", $tags="adapterLayer") {
+        Component(telegramAdapter, "adapters/telegram-api-client.mjs", "Telegram API client", "sendMessage(chatId, text): HTTP к Telegram API, DTO наружу, токен из token.mjs", $tags="adapter")
+        Component(frankfurterAdapter, "adapters/frankfurter-api-client.mjs", "Frankfurter API client", "getRate(base, quote): DTO { base, quote, rate, date }; null при HTTP 422, прочие ошибки — Error; ключ не нужен", $tags="adapter")
+    }
+}
+
+Rel(telegram, httpApp, "POST /telegram/webhook", "HTTPS + secret-token")
+Rel(httpApp, webhookRouter, "route('/telegram', ...)")
+Rel(webhookRouter, messagesRouter, "route({ chatId, text, userName })")
+Rel(messagesRouter, convertUsecase, "execute({ chatId, amount, from, to, argsCount })")
+Rel(convertUsecase, convertPresenter, "build*Text(...) — тексты ответа")
+Rel(convertUsecase, frankfurterAdapter, "getRate(from, to)")
+Rel(frankfurterAdapter, frankfurterApi, "HTTPS / JSON")
+Rel(convertUsecase, telegramAdapter, "sendMessage(chatId, результат | подсказка) сразу")
+Rel(telegramAdapter, telegram, "HTTPS / JSON")
+
+note bottom of app
+  Показан только путь команды /convert.
+  Остальные use cases — на отдельных L3-диаграммах.
+end note
+
+SHOW_LEGEND()
+@enduml

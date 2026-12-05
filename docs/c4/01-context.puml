@@ -22,14 +22,14 @@ Rel(bot, weatherApi, "getCurrentWeather(город)", "HTTPS, JSON, ключ в 
 Rel(telegram, user, "Доставляет ответ")
 
 note right of bot
-  Целевое состояние по docs/specs и docs/use-cases.
-  БД, состояний и очередей нет.
+  Целевое состояние по docs/specs, docs/use-cases и src/.
+  Один процесс Node.js, вебхук, без БД и очередей.
   Команды: /start, /convert {сумма} {из} {в}, /weather {город}.
-  Эха, /joke и /help в целевой версии нет: любое
-  сообщение вне трёх команд получает ответ по умолчанию
-  со списком команд.
-  Токен бота, секрет вебхука и ключ WeatherAPI
-  хранятся вне репозитория (переменные окружения).
+  Эха, /joke и /help нет: любое сообщение вне трёх команд
+  получает ответ по умолчанию со списком команд.
+  Валидация входа — в use cases, тексты всех ответов — в presenters.
+  Секреты (BOT_TOKEN, TELEGRAM_WEBHOOK_SECRET, WEATHER_API_KEY)
+  хранятся в token.mjs вне git; адрес вебхука — WEBHOOK_URL.
 end note
 
 SHOW_LEGEND()

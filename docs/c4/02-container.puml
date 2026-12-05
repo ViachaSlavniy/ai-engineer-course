@@ -1,20 +1,20 @@
 @startuml 02-container
 !include <C4/C4_Container>
 
-title C4 — Уровень 2: Контейнеры целевой системы (TO BE)\nTelegram-бот: конвертер валют и погода\nпо docs/specs и docs/use-cases
+title C4 — Уровень 2: Контейнеры целевой системы (TO BE)\nTelegram-бот: конвертер валют и погода\nпо docs/specs, docs/use-cases и src/
 LAYOUT_LEFT_RIGHT()
 
 Person(user, "Пользователь Telegram", "Пишет боту в личный чат или в группу")
 
 System_Boundary(system, "Telegram-бот: конвертер валют и погода") {
-    Container(app, "Hono HTTP-приложение", "Node.js 22+, ESM, Hono 4, @hono/node-server", "Один процесс: index.mjs, маршруты вебхука и команд, use cases /start, /convert, /weather и ответа по умолчанию, адаптеры Telegram, Frankfurter и WeatherAPI.com. Слушает PORT (по умолчанию 3002), принимает POST /telegram/webhook")
+    Container(app, "Hono HTTP-приложение", "Node.js 22+, ESM, Hono 4, @hono/node-server", "Один процесс: index.mjs, маршруты вебхука и команд, use cases /start, /convert, /weather и ответа по умолчанию, presenters всех команд, адаптеры Telegram, Frankfurter и WeatherAPI.com. Валидация входа — в use cases. Слушает PORT (по умолчанию 3002), принимает POST /telegram/webhook")
 }
 
 System_Ext(telegram, "Telegram Bot API", "api.telegram.org: доставка вебхуков и отправка сообщений")
 System_Ext(frankfurterApi, "Frankfurter", "api.frankfurter.dev: справочные курсы валют, JSON, без ключа")
 System_Ext(weatherApi, "WeatherAPI.com", "api.weatherapi.com: текущая погода, JSON, персональный API-ключ")
 System_Ext(tunnel, "Публичный HTTPS-туннель", "TLS-терминация и проксирование на localhost:3002")
-Container_Ext(secrets, "Секреты окружения", "Переменные окружения / файл вне git", "BOT_TOKEN, TELEGRAM_WEBHOOK_SECRET, WEATHER_API_KEY; в репозитории только шаблон с заглушками")
+Container_Ext(secrets, "Конфигурация и секреты", "token.mjs вне git + переменные окружения", "BOT_TOKEN, TELEGRAM_WEBHOOK_SECRET, WEATHER_API_KEY — в token.mjs; PORT и WEBHOOK_URL — из окружения; в репозитории только token.example.mjs с заглушками")
 
 Rel(user, telegram, "Пишет сообщение боту")
 Rel(telegram, tunnel, "POST /telegram/webhook", "HTTPS, secret-token")
@@ -22,21 +22,22 @@ Rel(tunnel, app, "Проксирует запрос на порт 3002", "HTTP")
 Rel(app, telegram, "sendMessage, setWebhook", "HTTPS, JSON")
 Rel(app, frankfurterApi, "GET /v2/rate/{из}/{в}", "HTTPS, JSON")
 Rel(app, weatherApi, "GET /v1/current.json?q={город}&lang=ru", "HTTPS, JSON, API-ключ")
-Rel(app, secrets, "читает секреты при старте")
+Rel(app, secrets, "читает token.mjs, PORT и WEBHOOK_URL")
 Rel(telegram, user, "Доставляет ответ")
 
 note right of tunnel
-  Реальный адрес туннеля задаётся при запуске:
-  webhookUrl в src/index.mjs должен быть заменён
-  на рабочий HTTPS-адрес, иначе регистрация
-  вебхука не сработает.
+  Адрес туннеля задаётся при запуске через WEBHOOK_URL.
+  Путь /telegram/webhook добавляет src/index.mjs.
+  Если WEBHOOK_URL не задан, используется значение
+  по умолчанию из index.mjs, и регистрация вебхука
+  может не сработать.
 end note
 
 note right of secrets
   Ключ WeatherAPI не выводится пользователю
   и не попадает в ответы бота.
-  Токен бота и секрет вебхука лежат там же,
-  а не в репозитории.
+  token.mjs лежит в .gitignore; в git есть только
+  token.example.mjs с заглушками.
 end note
 
 SHOW_LEGEND()

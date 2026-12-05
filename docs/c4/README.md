@@ -1,21 +1,24 @@
 # C4-диаграммы Telegram-бота
 
-Четыре диаграммы в формате [PlantUML](https://plantuml.com/) с библиотекой
+Набор диаграмм в формате [PlantUML](https://plantuml.com/) с библиотекой
 [C4-PlantUML](https://github.com/plantuml-stdlib/C4-PlantUML). Описывают
 **целевое состояние** бота по ТЗ `docs/specs/01-currency-exchange.md`,
-`docs/specs/02-weather.md` и сценариям `docs/use-cases/user/`: команды
-`/start`, `/convert`, `/weather` и ответ по умолчанию.
+`docs/specs/02-weather.md`, сценариям `docs/use-cases/user/` и текущей
+реализации в `src/`: команды `/start`, `/convert`, `/weather` и ответ
+по умолчанию.
 
-Текущая реализация в `src/` пока описывает старое поведение (эхо, `/joke`,
-`/help`, wttr.in, конвертация только в USD) — диаграммы служат ориентиром
-для доработки, а не зеркалом кода.
+L3 разбит на отдельные диаграммы по сценариям, чтобы не перегружать одну
+схему всеми стрелками и адаптерами. `/start` и ответ по умолчанию
+объединены в одну диаграмму: у них мало логики и общий путь до Telegram.
 
 | Файл | Уровень C4 | Что показывает | Источник |
 | --- | --- | --- | --- |
 | [`01-context.puml`](01-context.puml) | L1 — контекст | Пользователь, бот-конвертер с погодой, Telegram Bot API, Frankfurter и WeatherAPI.com | FR-1…FR-4 обоих ТЗ |
-| [`02-container.puml`](02-container.puml) | L2 — контейнеры | Hono-приложение в одном процессе, внешние сервисы, HTTPS-туннель и секреты окружения | оба ТЗ |
-| [`03-component.puml`](03-component.puml) | L3 — компоненты | Маршруты → use cases `/start`, `/convert`, `/weather`, ответ по умолчанию → адаптеры Telegram, Frankfurter и WeatherAPI.com; слои Presentation / Application / Adapters | `docs/specs`, `docs/use-cases/user` |
-| [`04-deployment.puml`](04-deployment.puml) | Deployment | Устройство пользователя, облако Telegram, туннель, сервисы Frankfurter и WeatherAPI.com, машина с процессом Node.js на порту 3002, секреты вне репозитория | оба ТЗ, NFR-2 |
+| [`02-container.puml`](02-container.puml) | L2 — контейнеры | Hono-приложение в одном процессе, внешние сервисы, HTTPS-туннель и конфигурация | оба ТЗ |
+| [`03-component-start-message-default-reply.puml`](03-component-start-message-default-reply.puml) | L3 — `/start` и ответ по умолчанию | Общий путь вебхука и два простых сценария: `startMessageUseCase` → `startMessagePresenter` и `defaultReplyUseCase` → `defaultReplyPresenter` → Telegram | `docs/specs`, `uc-start-message.puml`, `uc-default-reply.puml` |
+| [`03-component-convert-currency.puml`](03-component-convert-currency.puml) | L3 — `/convert` | Путь команды `/convert`: вебхук → роутер → `convertCurrencyUseCase` → Frankfurter + `convertCurrencyPresenter` → Telegram | `docs/specs`, `uc-convert-currency.puml` |
+| [`03-component-show-weather.puml`](03-component-show-weather.puml) | L3 — `/weather` | Путь команды `/weather`: вебхук → роутер → `showWeatherUseCase` → WeatherAPI.com + `showWeatherPresenter` → Telegram | `docs/specs`, `uc-show-weather.puml` |
+| [`04-deployment.puml`](04-deployment.puml) | Deployment | Устройство пользователя, облако Telegram, туннель, сервисы Frankfurter и WeatherAPI.com, машина с процессом Node.js на порту 3002, конфигурация вне репозитория | оба ТЗ, NFR-2 |
 
 ## Что заложено в диаграммы
 
@@ -30,22 +33,35 @@
 - Погода берётся из WeatherAPI.com (`current.json`, `lang=ru`) с персональным
   API-ключом; описание приходит уже на русском.
 - Секреты (`BOT_TOKEN`, `TELEGRAM_WEBHOOK_SECRET`, `WEATHER_API_KEY`) хранятся
-  вне репозитория, в репозитории — только шаблон с заглушками.
+  в `token.mjs` вне репозитория, в git — только `token.example.mjs`
+  с заглушками. `PORT` и `WEBHOOK_URL` читаются из окружения.
 - Отредактированные сообщения и прочие апдейты без нового сообщения
   игнорируются (`200 {}`), а сообщение без текста уходит в ответ по умолчанию.
-- Архитектура прежняя: один процесс Node.js, вебхук вместо polling,
-  слои Presentation → Application → Adapters, без БД и очередей.
+- Валидация входных данных команд выполняется в use case
+  (`validateRequest`), а не в Presentation.
+- Тексты ответов всех команд формируют presenters в Presentation;
+  use cases импортируют их и отправляют готовый текст.
+- Один процесс Node.js, вебхук вместо polling, без БД и очередей.
+- Направление зависимостей — Presentation → Application → Adapters.
+  Осознанное исключение: все use cases импортируют свои presenters
+  из Presentation.
 
-## Чем код пока отличается от диаграмм
+## Состояние реализации
 
-| Сейчас в `src/` | На диаграммах |
+| Требование | Где реализовано |
 | --- | --- |
-| Эхо с задержкой 5 секунд | Ответ по умолчанию со списком команд |
-| Есть `/joke` и `/help` | Только `/start`, `/convert`, `/weather` |
-| `/convert [сумма] <валюта>` → USD | `/convert <сумма> <из> <в>` |
-| Погода из wttr.in | Погода из WeatherAPI.com, `lang=ru` |
-| `token.mjs` с секретами в рабочей копии | Секреты вне репозитория, в git только заглушки |
-| `edited_message` обрабатывается как новое сообщение | Правки игнорируются, `200 {}` |
+| `/start`, `/convert`, `/weather` и ответ по умолчанию | `src/presentation/telegram-messages-router.mjs`, `src/application/` |
+| Разбор команд и аргументов без валидации значений | `src/presentation/telegram-messages-router.mjs` |
+| Валидация `/convert` и `/weather` | `convertCurrencyUseCase.validateRequest`, `showWeatherUseCase.validateRequest` |
+| Тексты `/convert` | `src/presentation/convert-currency-presenter.mjs` |
+| Тексты `/weather` | `src/presentation/show-weather-presenter.mjs` |
+| Тексты `/start` | `src/presentation/start-message-presenter.mjs` |
+| Текст ответа по умолчанию | `src/presentation/default-reply-presenter.mjs` |
+| `/convert <сумма> <из> <в>` через Frankfurter | `src/application/convert-currency-use-case.mjs`, `src/adapters/frankfurter-api-client.mjs` |
+| `/weather` через WeatherAPI.com, `lang=ru` | `src/application/show-weather-use-case.mjs`, `src/adapters/weather-api-client.mjs` |
+| Правки и прочие апдейты без нового сообщения игнорируются | `src/presentation/telegram-webhook-router.mjs` |
+| Ответ по умолчанию на сообщение без текста | `src/presentation/telegram-messages-router.mjs` |
+| Секреты вне репозитория, в git только шаблон | `token.example.mjs`, `.gitignore` |
 
 ## Как отрендерить
 
@@ -95,10 +111,11 @@ PlantUML называет готовый файл по имени из `@startum
 | Ответ по умолчанию на сообщение без текста | `docs/specs/01-currency-exchange.md` AC-4 |
 | Секреты вне репозитория, в репозитории только заглушки | `docs/specs/01-currency-exchange.md` NFR-2, `docs/specs/02-weather.md` NFR-2 |
 
-Имена файлов компонентов в `03-component.puml` — целевая раскладка по слоям
-(`presentation/`, `application/`, `adapters/`) по тем же правилам, что
-и в текущем коде. Часть из них ещё не существует в `src/`; диаграмма
-показывает, как целевое поведение ложится на трёхслойную архитектуру.
+Имена файлов компонентов в `03-component-*.puml` совпадают с раскладкой
+по слоям в `src/` (`presentation/`, `application/`, `adapters/`).
+На каждой L3-диаграмме показан только путь своего сценария; на
+объединённой диаграмме — два простых сценария. Общие `index.mjs`
+и конфигурация остаются на L2 и deployment-диаграмме.
 
 ### Имена use case: код и документы
 
@@ -111,3 +128,15 @@ application-слоя, а `@startuml` — то же имя в CamelCase:
 | `convert-currency-use-case.mjs` | [`uc-convert-currency.puml`](../use-cases/user/uc-convert-currency.puml) |
 | `show-weather-use-case.mjs` | [`uc-show-weather.puml`](../use-cases/user/uc-show-weather.puml) |
 | `default-reply-use-case.mjs` | [`uc-default-reply.puml`](../use-cases/user/uc-default-reply.puml) |
+
+### Presenters
+
+| Use case | Presenter |
+| --- | --- |
+| `start-message-use-case.mjs` | `src/presentation/start-message-presenter.mjs` |
+| `convert-currency-use-case.mjs` | `src/presentation/convert-currency-presenter.mjs` |
+| `show-weather-use-case.mjs` | `src/presentation/show-weather-presenter.mjs` |
+| `default-reply-use-case.mjs` | `src/presentation/default-reply-presenter.mjs` |
+
+Use case вызывает presenter перед `sendMessage`; presenter только формирует
+текст и не знает про Telegram API.
