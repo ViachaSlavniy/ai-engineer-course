@@ -2,8 +2,9 @@
   "name": "ai-engineer-course",
   "type": "module",
   "scripts": {
-    "dev": "node --watch src/index.mjs",
-    "start": "node src/index.mjs"
+    "dev": "node --env-file-if-exists=.env --env-file-if-exists=.env.local --watch src/index.mjs",
+    "start": "node --env-file-if-exists=.env --env-file-if-exists=.env.local src/index.mjs",
+    "tunnel": "ssh -o ServerAliveInterval=60 -R 80:localhost:3002 nokey@localhost.run"
   },
   "dependencies": {
     "@hono/node-server": "^2.1.3",

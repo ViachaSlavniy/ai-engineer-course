@@ -9,6 +9,7 @@ node_modules/
 # env
 .env
 .env.production
+.env.local
 
 # logs
 logs/
@@ -21,5 +22,3 @@ lerna-debug.log*
 
 # misc
 .DS_Store
-
-token.mjs

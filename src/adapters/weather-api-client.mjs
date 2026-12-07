@@ -1,4 +1,4 @@
-import { WEATHER_API_KEY } from "../../token.mjs";
+import { config } from "../config.mjs";
 
 // ---------------------------------------------------------------------
 // ADAPTER: Weather API client
@@ -18,7 +18,7 @@ export const weatherApiClient = {
     async getCurrentWeather(city) {
         const url =
             `${this.baseUrl}/current.json` +
-            `?key=${encodeURIComponent(WEATHER_API_KEY)}` +
+            `?key=${encodeURIComponent(config.weatherApiKey)}` +
             `&q=${encodeURIComponent(city)}` +
             `&lang=ru`;
 

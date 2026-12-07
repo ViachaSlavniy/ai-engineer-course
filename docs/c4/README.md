@@ -32,9 +32,10 @@ L3 разбит на отдельные диаграммы по сценария
 - `/start` обращается к пользователю по имени из профиля Telegram.
 - Погода берётся из WeatherAPI.com (`current.json`, `lang=ru`) с персональным
   API-ключом; описание приходит уже на русском.
-- Секреты (`BOT_TOKEN`, `TELEGRAM_WEBHOOK_SECRET`, `WEATHER_API_KEY`) хранятся
-  в `token.mjs` вне репозитория, в git — только `token.example.mjs`
-  с заглушками. `PORT` и `WEBHOOK_URL` читаются из окружения.
+- Секреты (`BOT_TOKEN`, `TELEGRAM_WEBHOOK_SECRET`, `WEATHER_API_KEY`)
+  и `PUBLIC_URL` читаются из окружения; `src/config.mjs` собирает их в объект
+  `config` и проверяет наличие значений. Шаблон — `.env.example`.
+  `PORT` тоже читается из окружения.
 - Отредактированные сообщения и прочие апдейты без нового сообщения
   игнорируются (`200 {}`), а сообщение без текста уходит в ответ по умолчанию.
 - Валидация входных данных команд выполняется в use case
@@ -61,7 +62,7 @@ L3 разбит на отдельные диаграммы по сценария
 | `/weather` через WeatherAPI.com, `lang=ru` | `src/application/show-weather-use-case.mjs`, `src/adapters/weather-api-client.mjs` |
 | Правки и прочие апдейты без нового сообщения игнорируются | `src/presentation/telegram-webhook-router.mjs` |
 | Ответ по умолчанию на сообщение без текста | `src/presentation/telegram-messages-router.mjs` |
-| Секреты вне репозитория, в git только шаблон | `token.example.mjs`, `.gitignore` |
+| Секреты в окружении, в git только шаблон | `.env.example`, `.gitignore` |
 
 ## Как отрендерить
 

@@ -29,7 +29,7 @@ note right of bot
   получает ответ по умолчанию со списком команд.
   Валидация входа — в use cases, тексты всех ответов — в presenters.
   Секреты (BOT_TOKEN, TELEGRAM_WEBHOOK_SECRET, WEATHER_API_KEY)
-  хранятся в token.mjs вне git; адрес вебхука — WEBHOOK_URL.
+  читаются из окружения, шаблон — .env.example; адрес вебхука — PUBLIC_URL.
 end note
 
 SHOW_LEGEND()

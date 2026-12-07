@@ -1,3 +1,0 @@
-export const BOT_TOKEN = "<BOT_TOKEN>";
-export const TELEGRAM_WEBHOOK_SECRET = "<TELEGRAM_WEBHOOK_SECRET>";
-export const WEATHER_API_KEY = "<WEATHER_API_KEY>";

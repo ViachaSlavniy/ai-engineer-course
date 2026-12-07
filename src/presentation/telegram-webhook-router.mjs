@@ -1,5 +1,5 @@
 import { Hono } from "hono";
-import { TELEGRAM_WEBHOOK_SECRET } from "../../token.mjs";
+import { config } from "../config.mjs";
 import { telegramMessagesRouter } from "./telegram-messages-router.mjs";
 
 // Один объект на файл: роутер и его маршрут — в одной цепочке.
@@ -8,7 +8,7 @@ import { telegramMessagesRouter } from "./telegram-messages-router.mjs";
 export const telegramWebhookRouter = new Hono().post("/webhook", async (c) => {
     if (
         c.req.header("X-Telegram-Bot-Api-Secret-Token") !==
-        TELEGRAM_WEBHOOK_SECRET
+        config.telegramWebhookSecret
     ) {
         return c.json({ message: "Unauthorized" }, 401);
     }

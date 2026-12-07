@@ -11,15 +11,11 @@ Hono-приложение на Node.js 22+, принимающее апдейт�
 
 ## Запуск
 
-1. Скопируйте шаблон секретов и заполните значения:
-
-   ```bash
-   cp token.example.mjs token.mjs
-   ```
-
-   В `token.mjs` нужны `BOT_TOKEN`, `TELEGRAM_WEBHOOK_SECRET` и
-   `WEATHER_API_KEY`. Файл `token.mjs` находится в `.gitignore` и в
-   репозиторий не попадает.
+1. Задайте переменные окружения `BOT_TOKEN`, `TELEGRAM_WEBHOOK_SECRET`,
+   `WEATHER_API_KEY` и `PUBLIC_URL`. Шаблон с именами переменных —
+   `.env.example`. Реальные значения не коммитьте: `src/config.mjs` читает
+   их из окружения и падает с ошибкой, если хотя бы одна переменная
+   не задана.
 
 2. Установите зависимости и запустите:
 
@@ -29,19 +25,18 @@ Hono-приложение на Node.js 22+, принимающее апдейт�
    ```
 
 3. Приложение слушает порт `3002` (можно переопределить через `PORT`).
-   Адрес публичного HTTPS-туннеля задайте через `WEBHOOK_URL`, например:
+   Адрес публичного HTTPS-туннеля задайте через `PUBLIC_URL`, например:
 
    ```bash
-   WEBHOOK_URL=https://example.ngrok.app npm start
+   PUBLIC_URL=https://example.ngrok.app npm start
    ```
 
    В PowerShell:
 
    ```powershell
-   $env:WEBHOOK_URL = "https://example.ngrok.app"
+   $env:PUBLIC_URL = "https://example.ngrok.app"
    npm start
    ```
 
    При старте бот зарегистрирует вебхук на
-   `<WEBHOOK_URL>/telegram/webhook`. Без `WEBHOOK_URL` используется
-   плейсхолдер «АДРЕС_ТУННЕЛЯ», и регистрация не сработает.
+   `<PUBLIC_URL>/telegram/webhook`. Переменная обязательна.

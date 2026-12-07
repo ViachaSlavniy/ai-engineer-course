@@ -1,4 +1,4 @@
-import { BOT_TOKEN, TELEGRAM_WEBHOOK_SECRET } from "../../token.mjs";
+import { config } from "../config.mjs";
 
 // ---------------------------------------------------------------------
 // ADAPTER: Telegram API client
@@ -7,7 +7,7 @@ import { BOT_TOKEN, TELEGRAM_WEBHOOK_SECRET } from "../../token.mjs";
 // ---------------------------------------------------------------------
 
 export const telegramApiClient = {
-    baseUrl: `https://api.telegram.org/bot${BOT_TOKEN}`,
+    baseUrl: `https://api.telegram.org/bot${config.botToken}`,
 
     async sendMessage(chatId, text) {
         const response = await fetch(`${this.baseUrl}/sendMessage`, {
@@ -41,7 +41,7 @@ export const telegramApiClient = {
     async setWebhook(webhookUrl) {
         if (!webhookUrl) {
             console.log(
-                "Telegram webhook registration skipped: WEBHOOK_URL is not set",
+                "Telegram webhook registration skipped: PUBLIC_URL is not set",
             );
             return;
         }
@@ -52,9 +52,10 @@ export const telegramApiClient = {
                 headers: { "Content-Type": "application/json" },
                 body: JSON.stringify({
                     url: webhookUrl,
-                    secret_token: TELEGRAM_WEBHOOK_SECRET,
+                    secret_token: config.telegramWebhookSecret,
                 }),
             });
+
             const data = await response.json();
 
             if (!data.ok) {

@@ -23,7 +23,7 @@
 
 | Файл / папка | Роль |
 | --- | --- |
-| `src/index.mjs` | composition root: читает `PORT` и `WEBHOOK_URL`, поднимает сервер, регистрирует вебхук |
+| `src/index.mjs` | composition root: читает `PORT` и `PUBLIC_URL`, поднимает сервер, регистрирует вебхук |
 | `src/presentation/http-app.mjs` | Hono-приложение: монтирует роутер по `/telegram`, задаёт `notFound` |
 | `src/presentation/telegram-webhook-router.mjs` | маршрут `POST /telegram/webhook`: проверка секрета, выбор `message`, `chatId`, `text`, `userName`, вызов диспетчера |
 | `src/presentation/telegram-messages-router.mjs` | разбор команды и аргументов `/convert`, `/weather`, выбор use case: `/start`, `/convert`, `/weather`, иначе ответ по умолчанию |
@@ -38,8 +38,8 @@
 | `src/adapters/telegram-api-client.mjs` | Adapter: HTTP к Telegram API, `sendMessage`, `setWebhook`, DTO наружу |
 | `src/adapters/frankfurter-api-client.mjs` | Adapter: HTTP к Frankfurter, курс одной пары, `null` для неизвестной валюты |
 | `src/adapters/weather-api-client.mjs` | Adapter: HTTP к WeatherAPI.com, `lang=ru`, `null` для неизвестного города |
-| `token.mjs` | локальная конфигурация: `BOT_TOKEN`, `TELEGRAM_WEBHOOK_SECRET`, `WEATHER_API_KEY`; файл в `.gitignore` |
-| `token.example.mjs` | шаблон секретов с заглушками, единственный файл секретов в git |
+| `src/config.mjs` | читает `BOT_TOKEN`, `TELEGRAM_WEBHOOK_SECRET`, `WEATHER_API_KEY`, `PUBLIC_URL` из окружения, экспортирует объект `config` и падает при отсутствии значений |
+| `.env.example` | шаблон переменных окружения с пустыми значениями |
 | `docs/specs/*.md` | ТЗ: команды, ошибки, формат ответов |
 | `docs/use-cases/user/*.puml` | пользовательские сценарии |
 | `docs/c4/*.puml` | C4-диаграммы целевой системы (источник истины по архитектуре) |
@@ -53,7 +53,7 @@
 
 | Слой | Файл | Экспорт | Ответственность |
 | --- | --- | --- | --- |
-| Composition root | `src/index.mjs` | — | `PORT`, `WEBHOOK_URL`, `serve()`, регистрация вебхука, логирование в `console` |
+| Composition root | `src/index.mjs` | — | `PORT`, `PUBLIC_URL`, `serve()`, регистрация вебхука, логирование в `console` |
 | Presentation | `src/presentation/http-app.mjs` | `httpApp` | Hono-экземпляр, монтирование роутера, `notFound` |
 | Presentation | `src/presentation/telegram-webhook-router.mjs` | `telegramWebhookRouter` | маршрут вебхука, проверка секрета, выбор `message`, вызов диспетчера |
 | Presentation | `src/presentation/telegram-messages-router.mjs` | `telegramMessagesRouter` | разбор команды и аргументов `/convert`, `/weather`, выбор use case |
@@ -77,7 +77,7 @@
   и `telegramApiClient`; больше ничего;
 - `presentation/http-app.mjs` импортирует `telegramWebhookRouter`;
 - `presentation/telegram-webhook-router.mjs` импортирует
-  `telegramMessagesRouter` и `TELEGRAM_WEBHOOK_SECRET` из `token.mjs`;
+  `telegramMessagesRouter` и `config` из `src/config.mjs`;
 - `presentation/telegram-messages-router.mjs` импортирует
   `startMessageUseCase`, `convertCurrencyUseCase`, `showWeatherUseCase`
   и `defaultReplyUseCase`;
@@ -89,16 +89,17 @@
   `telegramApiClient` и `convertCurrencyPresenter`;
 - `showWeatherUseCase` импортирует `weatherApiClient`, `telegramApiClient`
   и `showWeatherPresenter`;
-- `telegramApiClient` и `weatherApiClient` читают секреты из `token.mjs`,
-  `frankfurterApiClient` не импортирует ничего;
+- `telegramApiClient` и `weatherApiClient` читают `config` из
+  `src/config.mjs`, `frankfurterApiClient` не импортирует ничего;
 - Application не знает про Presentation, кроме своих презентеров: все
   use cases импортируют соответствующий presenter (см. ниже); Adapter
   не знает ни про Application, ни про Presentation;
 - создание и связывание объектов — только в `src/index.mjs`.
 
-Текущее отклонение: Presentation импортирует `token.mjs` напрямую. Секрет
-должен приходить в роутер параметром из `index.mjs`, чтобы Presentation
-не зависел от файла конфигурации. Пока это осознанное исключение.
+Текущее отклонение: Presentation импортирует `config` из `src/config.mjs`
+напрямую. Секрет должен приходить в роутер параметром из `index.mjs`,
+чтобы Presentation не зависел от файла конфигурации. Пока это осознанное
+исключение.
 
 Текущее отклонение: все use cases импортируют свои презентеры из
 Presentation. Так отправка остаётся в use case, а тексты живут
@@ -138,11 +139,11 @@ Presentation.
   - URL используется **как есть**: путь `/telegram/webhook` добавляет
     `src/index.mjs`;
   - если `webhookUrl` не задан — пишет в консоль и возвращает `undefined`;
-  - отправляет `{ url, secret_token: TELEGRAM_WEBHOOK_SECRET }`;
+  - отправляет `{ url, secret_token: config.telegramWebhookSecret }`;
   - при `!data.ok`, ошибке сети или разборе ответа пишет в консоль
     и возвращает `undefined`, ошибку не бросает;
   - при успехе пишет в консоль и возвращает разобранный JSON.
-- `baseUrl` собирается из `BOT_TOKEN` внутри модуля.
+- `baseUrl` собирается из `config.botToken` внутри модуля.
 
 Правила адаптера: наружу выходит только DTO; токен живёт только внутри
 модуля; новый вызов Telegram API добавляется методом адаптера, а не
@@ -166,8 +167,8 @@ Presentation.
 
 ### Adapter — `weatherApiClient`
 
-- `baseUrl = "https://api.weatherapi.com/v1"`; нужен `WEATHER_API_KEY`,
-  ключ не покидает адаптер и не попадает в ответы.
+- `baseUrl = "https://api.weatherapi.com/v1"`; нужен
+  `config.weatherApiKey`, ключ не покидает адаптер и не попадает в ответы.
 - `getCurrentWeather(city) -> Promise<DTO | null>`
   - `GET /current.json?key=...&q=<город>&lang=ru`; город кодируется
     `encodeURIComponent`, описание приходит на русском;
@@ -417,18 +418,21 @@ Telegram Bot API
 
 ## Конфигурация и запуск
 
-- `token.mjs` лежит в корне и экспортирует `BOT_TOKEN`,
-  `TELEGRAM_WEBHOOK_SECRET`, `WEATHER_API_KEY`;
-- `token.mjs` в `.gitignore`; в git есть только `token.example.mjs`
-  с заглушками;
+- `src/config.mjs` читает `BOT_TOKEN`, `TELEGRAM_WEBHOOK_SECRET`,
+  `WEATHER_API_KEY` и `PUBLIC_URL` из `process.env`, экспортирует объект
+  `config` с полями `botToken`, `telegramWebhookSecret`, `weatherApiKey`,
+  `publicUrl` и бросает `Error`, если хотя бы одна переменная не задана;
+  значения обрезаются в проверке;
+- реальные значения хранятся в `.env`/окружении; шаблон — `.env.example`;
+  `.env` не коммитится;
 - `frankfurterApiClient` не требует ключа: `https://api.frankfurter.dev/v2`,
   курс одной пары в пути, квот нет;
 - `weatherApiClient` требует ключ: `https://api.weatherapi.com/v1`,
   `current.json?key=...&q=<город>&lang=ru`;
 - порт: `PORT` из окружения, по умолчанию `3002`;
-- адрес туннеля: `WEBHOOK_URL` из окружения; путь `/telegram/webhook`
-  добавляет `src/index.mjs`; без `WEBHOOK_URL` используется плейсхолдер
-  «АДРЕС_ТУННЕЛЯ», и регистрация не сработает;
+- адрес туннеля: `PUBLIC_URL` из окружения; путь `/telegram/webhook`
+  добавляет `src/index.mjs`; переменная обязательна для регистрации
+  вебхука;
 - `npm run dev` — `node --watch src/index.mjs`, `npm start` — `node src/index.mjs`.
 
 ## Тестирование
@@ -514,9 +518,11 @@ Telegram Bot API
 - сообщение без текста больше не теряется: оно уходит в ответ по умолчанию;
 - приветствие обращается по имени из `message.from.first_name`, без имени
   работает без обращения;
-- секреты вынесены в `token.mjs` вне git, в репозитории остался
-  `token.example.mjs` с заглушками;
-- адрес вебхука берётся из `WEBHOOK_URL`, путь `/telegram/webhook`
+- секреты вынесены в переменные окружения; `src/config.mjs` экспортирует
+  объект `config`, проверяет наличие `BOT_TOKEN`, `TELEGRAM_WEBHOOK_SECRET`,
+  `WEATHER_API_KEY`, `PUBLIC_URL` и падает при отсутствии, шаблон —
+  `.env.example`;
+- адрес вебхука берётся из `PUBLIC_URL`, путь `/telegram/webhook`
   добавляет `index.mjs`;
 - разбор аргументов `/convert` остаётся в `telegramMessagesRouter`,
   а валидация перенесена в `convertCurrencyUseCase.validateRequest`:

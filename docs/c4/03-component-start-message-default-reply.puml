@@ -30,7 +30,7 @@ Container_Boundary(app, "Hono HTTP-приложение") {
     }
 
     Boundary(adapterLayer, "Adapters", $tags="adapterLayer") {
-        Component(telegramAdapter, "adapters/telegram-api-client.mjs", "Telegram API client", "sendMessage(chatId, text): HTTP к Telegram API, DTO наружу, токен из token.mjs", $tags="adapter")
+        Component(telegramAdapter, "adapters/telegram-api-client.mjs", "Telegram API client", "sendMessage(chatId, text): HTTP к Telegram API, DTO наружу, токен из src/config.mjs", $tags="adapter")
     }
 }
 

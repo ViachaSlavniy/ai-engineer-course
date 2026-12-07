@@ -14,7 +14,7 @@ System_Ext(telegram, "Telegram Bot API", "api.telegram.org: доставка в�
 System_Ext(frankfurterApi, "Frankfurter", "api.frankfurter.dev: справочные курсы валют, JSON, без ключа")
 System_Ext(weatherApi, "WeatherAPI.com", "api.weatherapi.com: текущая погода, JSON, персональный API-ключ")
 System_Ext(tunnel, "Публичный HTTPS-туннель", "TLS-терминация и проксирование на localhost:3002")
-Container_Ext(secrets, "Конфигурация и секреты", "token.mjs вне git + переменные окружения", "BOT_TOKEN, TELEGRAM_WEBHOOK_SECRET, WEATHER_API_KEY — в token.mjs; PORT и WEBHOOK_URL — из окружения; в репозитории только token.example.mjs с заглушками")
+Container_Ext(secrets, "Конфигурация и секреты", "Переменные окружения / .env", "BOT_TOKEN, TELEGRAM_WEBHOOK_SECRET, WEATHER_API_KEY src/config.mjs читает из process.env; PORT и PUBLIC_URL — обязательные переменные; шаблон — .env.example")
 
 Rel(user, telegram, "Пишет сообщение боту")
 Rel(telegram, tunnel, "POST /telegram/webhook", "HTTPS, secret-token")
@@ -22,22 +22,20 @@ Rel(tunnel, app, "Проксирует запрос на порт 3002", "HTTP")
 Rel(app, telegram, "sendMessage, setWebhook", "HTTPS, JSON")
 Rel(app, frankfurterApi, "GET /v2/rate/{из}/{в}", "HTTPS, JSON")
 Rel(app, weatherApi, "GET /v1/current.json?q={город}&lang=ru", "HTTPS, JSON, API-ключ")
-Rel(app, secrets, "читает token.mjs, PORT и WEBHOOK_URL")
+Rel(app, secrets, "читает src/config.mjs, PORT и PUBLIC_URL")
 Rel(telegram, user, "Доставляет ответ")
 
 note right of tunnel
-  Адрес туннеля задаётся при запуске через WEBHOOK_URL.
+  Адрес туннеля задаётся при запуске через PUBLIC_URL.
   Путь /telegram/webhook добавляет src/index.mjs.
-  Если WEBHOOK_URL не задан, используется значение
-  по умолчанию из index.mjs, и регистрация вебхука
-  может не сработать.
+  Переменная обязательна для регистрации вебхука.
 end note
 
 note right of secrets
   Ключ WeatherAPI не выводится пользователю
   и не попадает в ответы бота.
-  token.mjs лежит в .gitignore; в git есть только
-  token.example.mjs с заглушками.
+  Реальные значения лежат в .env/окружении;
+  в репозитории только .env.example.
 end note
 
 SHOW_LEGEND()

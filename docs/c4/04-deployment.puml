@@ -19,7 +19,7 @@ Deployment_Node(weatherCloud, "Сервис WeatherAPI.com", "Внешний с�
     Container(weatherApi, "WeatherAPI.com v1", "api.weatherapi.com, HTTPS/JSON", "Отдаёт текущую погоду по GET /v1/current.json?q={город}&lang=ru, нужен персональный API-ключ")
 }
 
-Deployment_Node(tunnelNode, "Публичный HTTPS-туннель", "адрес задаётся через WEBHOOK_URL") {
+Deployment_Node(tunnelNode, "Публичный HTTPS-туннель", "адрес задаётся через PUBLIC_URL") {
     Container(tunnel, "Reverse proxy", "TLS-терминация", "Пробрасывает POST /telegram/webhook на localhost:3002")
 }
 
@@ -27,7 +27,7 @@ Deployment_Node(host, "Машина разработчика или сервер
     Deployment_Node(process, "Процесс Node.js", "npm run dev / npm start") {
         Container(honoApp, "Hono HTTP-приложение", "Node.js, порт 3002 (или PORT)", "index.mjs + маршруты вебхука и команд + use cases /start, /convert, /weather и ответа по умолчанию + presenters всех команд + адаптеры Telegram, Frankfurter и WeatherAPI.com в одном процессе. Валидация входа — в use cases")
     }
-    Container(secrets, "Конфигурация и секреты", "token.mjs вне git + переменные окружения", "BOT_TOKEN, TELEGRAM_WEBHOOK_SECRET, WEATHER_API_KEY — в token.mjs; PORT и WEBHOOK_URL — из окружения; в репозитории только token.example.mjs с заглушками")
+    Container(secrets, "Конфигурация и секреты", "Переменные окружения / .env", "BOT_TOKEN, TELEGRAM_WEBHOOK_SECRET, WEATHER_API_KEY src/config.mjs читает из process.env; PORT и PUBLIC_URL — обязательные переменные; шаблон — .env.example")
 }
 
 BiRel_Right(userDevice, telegramCloud, "Сообщения и ответы", "HTTPS")
@@ -36,21 +36,19 @@ Rel_Down(tunnelNode, honoApp, "Проксирует запрос", "HTTP, localh
 Rel_Up(honoApp, botApi, "sendMessage, setWebhook", "HTTPS, порт 443")
 Rel_Up(honoApp, frankfurterApi, "getRate (команда /convert)", "HTTPS, порт 443")
 Rel_Up(honoApp, weatherApi, "getCurrentWeather (команда /weather)", "HTTPS, порт 443, API-ключ")
-Rel(honoApp, secrets, "читает token.mjs, PORT и WEBHOOK_URL", "import / env")
+Rel(honoApp, secrets, "читает src/config.mjs, PORT и PUBLIC_URL", "import / env")
 
 note right of process
   Вебхук регистрируется при старте:
-  WEBHOOK_URL + /telegram/webhook.
-  Если WEBHOOK_URL не задан, используется
-  значение по умолчанию из index.mjs,
-  и регистрация может не сработать.
+  PUBLIC_URL + /telegram/webhook.
+  Переменная обязательна для регистрации.
 end note
 
 note right of secrets
   Ключ WeatherAPI не выводится
   пользователю и не пишется в ответы.
-  token.mjs в .gitignore; в репозитории
-  только token.example.mjs с заглушками.
+  Реальные значения лежат в .env/окружении;
+  в репозитории только .env.example.
 end note
 
 note bottom of host
