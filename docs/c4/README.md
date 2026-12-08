@@ -10,15 +10,32 @@
 L3 разбит на отдельные диаграммы по сценариям, чтобы не перегружать одну
 схему всеми стрелками и адаптерами. `/start` и ответ по умолчанию
 объединены в одну диаграмму: у них мало логики и общий путь до Telegram.
+Deployment разбит на две диаграммы: локальная разработка через публичный
+HTTPS-туннель и production на Render.com, где туннель не нужен.
+Для сравнения «до/после» изменённые диаграммы сопровождаются версиями
+с суффиксом `-before`; они перечислены отдельно и не входят в актуальный
+набор.
 
 | Файл | Уровень C4 | Что показывает | Источник |
 | --- | --- | --- | --- |
 | [`01-context.puml`](01-context.puml) | L1 — контекст | Пользователь, бот-конвертер с погодой, Telegram Bot API, Frankfurter и WeatherAPI.com | FR-1…FR-4 обоих ТЗ |
-| [`02-container.puml`](02-container.puml) | L2 — контейнеры | Hono-приложение в одном процессе, внешние сервисы, HTTPS-туннель и конфигурация | оба ТЗ |
+| [`02-container.puml`](02-container.puml) | L2 — контейнеры | Hono-приложение в одном процессе, внешние сервисы, публичный HTTPS-вход (Render.com или локальный туннель) и конфигурация | оба ТЗ |
 | [`03-component-start-message-default-reply.puml`](03-component-start-message-default-reply.puml) | L3 — `/start` и ответ по умолчанию | Общий путь вебхука и два простых сценария: `startMessageUseCase` → `startMessagePresenter` и `defaultReplyUseCase` → `defaultReplyPresenter` → Telegram | `docs/specs`, `uc-start-message.puml`, `uc-default-reply.puml` |
 | [`03-component-convert-currency.puml`](03-component-convert-currency.puml) | L3 — `/convert` | Путь команды `/convert`: вебхук → роутер → `convertCurrencyUseCase` → Frankfurter + `convertCurrencyPresenter` → Telegram | `docs/specs`, `uc-convert-currency.puml` |
 | [`03-component-show-weather.puml`](03-component-show-weather.puml) | L3 — `/weather` | Путь команды `/weather`: вебхук → роутер → `showWeatherUseCase` → WeatherAPI.com + `showWeatherPresenter` → Telegram | `docs/specs`, `uc-show-weather.puml` |
-| [`04-deployment.puml`](04-deployment.puml) | Deployment | Устройство пользователя, облако Telegram, туннель, сервисы Frankfurter и WeatherAPI.com, машина с процессом Node.js на порту 3002, конфигурация вне репозитория | оба ТЗ, NFR-2 |
+| [`04-deployment-local.puml`](04-deployment-local.puml) | Deployment — локальная разработка | Устройство пользователя, облако Telegram, публичный HTTPS-туннель, машина разработчика с процессом Node.js на порту 3002, локальные `.env`/`.env.local`, сервисы Frankfurter и WeatherAPI.com | оба ТЗ, NFR-2 |
+| [`04-deployment-production.puml`](04-deployment-production.puml) | Deployment — production | Устройство пользователя, облако Telegram, Render.com Web Service с процессом Node.js, Render Secret File и Environment Variables, сервисы Frankfurter и WeatherAPI.com | оба ТЗ, NFR-2, `render.yaml` |
+
+## Версии до изменений (before)
+
+Это предыдущие версии изменённых диаграмм. Они нужны только для сравнения
+«до/после» и не входят в актуальный набор; после подтверждения ревью их
+можно удалить или архивировать.
+
+| Файл | Что показывает |
+| --- | --- |
+| [`02-container-before.puml`](02-container-before.puml) | Контейнерная диаграмма до появления production на Render.com: единственный публичный вход — HTTPS-туннель |
+| [`04-deployment-before.puml`](04-deployment-before.puml) | Deployment до разделения: локальный запуск и production в одной схеме |
 
 ## Что заложено в диаграммы
 
@@ -43,6 +60,13 @@ L3 разбит на отдельные диаграммы по сценария
 - Тексты ответов всех команд формируют presenters в Presentation;
   use cases импортируют их и отправляют готовый текст.
 - Один процесс Node.js, вебхук вместо polling, без БД и очередей.
+- Локальная разработка: процесс на машине разработчика, `PUBLIC_URL`
+  указывает на публичный HTTPS-туннель (ngrok или localhost.run,
+  `npm run tunnel`), секреты — в `.env`/`.env.local`, которые не коммитятся.
+- Production: Render.com Web Service (`cat-crm-bot`, Node.js 24), TLS
+  и `PORT` предоставляет Render, сборка — `pnpm install --frozen-lockfile`,
+  запуск — `node --env-file=/etc/secrets/.env src/index.mjs`, секреты —
+  Render Secret File и Environment Variables, настройка — `render.yaml`.
 - Направление зависимостей — Presentation → Application → Adapters.
   Осознанное исключение: все use cases импортируют свои presenters
   из Presentation.
@@ -116,7 +140,7 @@ PlantUML называет готовый файл по имени из `@startum
 по слоям в `src/` (`presentation/`, `application/`, `adapters/`).
 На каждой L3-диаграмме показан только путь своего сценария; на
 объединённой диаграмме — два простых сценария. Общие `index.mjs`
-и конфигурация остаются на L2 и deployment-диаграмме.
+и конфигурация остаются на L2 и двух deployment-диаграммах.
 
 ### Имена use case: код и документы
 

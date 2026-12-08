@@ -7,28 +7,31 @@ LAYOUT_LEFT_RIGHT()
 Person(user, "Пользователь Telegram", "Пишет боту в личный чат или в группу")
 
 System_Boundary(system, "Telegram-бот: конвертер валют и погода") {
-    Container(app, "Hono HTTP-приложение", "Node.js 22+, ESM, Hono 4, @hono/node-server", "Один процесс: index.mjs, маршруты вебхука и команд, use cases /start, /convert, /weather и ответа по умолчанию, presenters всех команд, адаптеры Telegram, Frankfurter и WeatherAPI.com. Валидация входа — в use cases. Слушает PORT (по умолчанию 3002), принимает POST /telegram/webhook")
+    Container(app, "Hono HTTP-приложение", "Node.js 22+, ESM, Hono 4, @hono/node-server", "Один процесс: index.mjs, маршруты вебхука и команд, use cases /start, /convert, /weather и ответа по умолчанию, presenters всех команд, адаптеры Telegram, Frankfurter и WeatherAPI.com. Валидация входа — в use cases. Слушает PORT (по умолчанию 3002; в production PORT передаёт Render), принимает POST /telegram/webhook")
 }
 
 System_Ext(telegram, "Telegram Bot API", "api.telegram.org: доставка вебхуков и отправка сообщений")
 System_Ext(frankfurterApi, "Frankfurter", "api.frankfurter.dev: справочные курсы валют, JSON, без ключа")
 System_Ext(weatherApi, "WeatherAPI.com", "api.weatherapi.com: текущая погода, JSON, персональный API-ключ")
-System_Ext(tunnel, "Публичный HTTPS-туннель", "TLS-терминация и проксирование на localhost:3002")
+System_Ext(httpsIngress, "Публичный HTTPS-вход", "TLS-терминация и маршрутизация: Render.com в production или туннель (ngrok/localhost.run) при локальной разработке")
 Container_Ext(secrets, "Конфигурация и секреты", "Переменные окружения / .env", "BOT_TOKEN, TELEGRAM_WEBHOOK_SECRET, WEATHER_API_KEY src/config.mjs читает из process.env; PORT и PUBLIC_URL — обязательные переменные; шаблон — .env.example")
 
 Rel(user, telegram, "Пишет сообщение боту")
-Rel(telegram, tunnel, "POST /telegram/webhook", "HTTPS, secret-token")
-Rel(tunnel, app, "Проксирует запрос на порт 3002", "HTTP")
+Rel(telegram, httpsIngress, "POST /telegram/webhook", "HTTPS, secret-token")
+Rel(httpsIngress, app, "Проксирует запрос в приложение", "HTTPS в production / HTTP localhost при локальной разработке")
 Rel(app, telegram, "sendMessage, setWebhook", "HTTPS, JSON")
 Rel(app, frankfurterApi, "GET /v2/rate/{из}/{в}", "HTTPS, JSON")
 Rel(app, weatherApi, "GET /v1/current.json?q={город}&lang=ru", "HTTPS, JSON, API-ключ")
 Rel(app, secrets, "читает src/config.mjs, PORT и PUBLIC_URL")
 Rel(telegram, user, "Доставляет ответ")
 
-note right of tunnel
-  Адрес туннеля задаётся при запуске через PUBLIC_URL.
+note right of httpsIngress
+  Production: Render.com выдаёт https://<service>.onrender.com
+  и сам терминирует TLS, отдельный туннель не нужен.
+  Локально: PUBLIC_URL указывает на адрес туннеля,
+  он пробрасывает запрос на localhost:3002.
   Путь /telegram/webhook добавляет src/index.mjs.
-  Переменная обязательна для регистрации вебхука.
+  Переменная PUBLIC_URL обязательна для регистрации вебхука.
 end note
 
 note right of secrets

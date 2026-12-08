@@ -1,14 +1,16 @@
 services:
   - type: web
-    name: car-crm-bot
+    name: cat-crm-bot
     runtime: node
     plan: free
-    # No `corepack enable` here: Render already provides pnpm, and enable fails with EROFS
     buildCommand: pnpm install --frozen-lockfile
-    # Secret File is mounted at /etc/secrets/ (and in the service root) but is not loaded into the process env: pass it with --env-file
     startCommand: node --env-file=/etc/secrets/.env src/index.mjs
+    # Changes only in these paths do not trigger an autodeploy
+    buildFilter:
+      ignoredPaths:
+        - docs/**
+        - "*.md"
     envVars:
-      # Keep the Node version in YAML: do not delete it in the dashboard
       - key: NODE_VERSION
         value: 24
       # Secrets: values are entered in the Render dashboard, not stored in git
