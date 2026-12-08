@@ -1,23 +1,35 @@
-# Архитектура Telegram-бота: конвертер валют и погода (вебхук)
+# Архитектура Telegram-бота: конвертер валют, погода и шутки (вебхук)
 
 Памятка для развития проекта: как устроен бот после реализации
-`docs/specs/01-currency-exchange.md`, `docs/specs/02-weather.md`
-и сценариев `docs/use-cases/user/`.
+`docs/specs/01-currency-exchange.md`, `docs/specs/02-weather.md`,
+`docs/specs/03-joke.md` и сценариев `docs/use-cases/user/`.
 
 Бот принимает апдейты **по вебхуку** (не polling): Hono-приложение слушает
 порт, Telegram присылает `POST /telegram/webhook`. Бот:
 
 - по `/start` приветствует пользователя по имени из профиля и показывает
-  примеры `/convert` и `/weather`;
+  примеры `/convert`, `/weather` и `/joke`;
 - по `/convert <сумма> <из валюты> <в валюту>` пересчитывает сумму по курсу
   Frankfurter;
 - по `/weather <город>` показывает текущую погоду через WeatherAPI.com
   с описанием на русском (`lang=ru`);
+- по `/joke [категория]` присылает случайную безопасную шутку через
+  JokeAPI, без категории — из любой;
 - на любое другое сообщение, включая неизвестную команду и сообщение без
-  текста, отвечает «Рад буду помочь, выбери команду:» и списком `/convert`
-  и `/weather`.
+  текста, отвечает «Рад буду помочь, выбери команду:» и списком `/convert`,
+  `/weather` и `/joke`.
 
-Состояний, БД и очередей нет. Эха, задержки, `/joke` и `/help` больше нет.
+Состояний, БД и очередей нет. Эха, задержки и `/help` больше нет.
+
+## Границы задачи
+
+- делать только то, что явно запрошено; не добавлять тесты, зависимости,
+  файлы, скрипты и другие артефакты сверх задачи без явного согласования;
+- если считаешь, что что-то полезно добавить, сначала предложить это
+  отдельно, а не включать в реализацию молча;
+- если в задаче не хватает информации (например, не указано, нужны ли
+  тесты), сначала уточнить у пользователя, а не реализовывать догадку
+  самостоятельно.
 
 ## Состав проекта
 
@@ -26,18 +38,21 @@
 | `src/index.mjs` | composition root: читает `PORT` и `PUBLIC_URL`, поднимает сервер, регистрирует вебхук |
 | `src/presentation/http-app.mjs` | Hono-приложение: маршрут `GET /health`, монтирует роутер по `/telegram`, задаёт `notFound` |
 | `src/presentation/telegram-webhook-router.mjs` | маршрут `POST /telegram/webhook`: проверка секрета, выбор `message`, `chatId`, `text`, `userName`, вызов диспетчера |
-| `src/presentation/telegram-messages-router.mjs` | разбор команды и аргументов `/convert`, `/weather`, выбор use case: `/start`, `/convert`, `/weather`, иначе ответ по умолчанию |
+| `src/presentation/telegram-messages-router.mjs` | разбор команды и аргументов `/convert`, `/weather`, `/joke`, выбор use case: `/start`, `/convert`, `/weather`, `/joke`, иначе ответ по умолчанию |
 | `src/presentation/convert-currency-presenter.mjs` | Presentation: тексты ответов `/convert` |
 | `src/presentation/show-weather-presenter.mjs` | Presentation: тексты ответов `/weather` |
+| `src/presentation/show-joke-presenter.mjs` | Presentation: тексты ответов `/joke` и оформление шуток |
 | `src/presentation/start-message-presenter.mjs` | Presentation: тексты ответа `/start` |
 | `src/presentation/default-reply-presenter.mjs` | Presentation: текст ответа по умолчанию |
 | `src/application/start-message-use-case.mjs` | Application: приветствие на `/start`, текст из презентера |
 | `src/application/convert-currency-use-case.mjs` | Application: валидация полей и пересчёт суммы между валютами |
 | `src/application/show-weather-use-case.mjs` | Application: текущая погода на `/weather` по готовому `city`, текст из презентера |
+| `src/application/show-joke-use-case.mjs` | Application: шутка на `/joke` по необязательной `category`, текст из презентера |
 | `src/application/default-reply-use-case.mjs` | Application: ответ на всё остальное, текст из презентера |
 | `src/adapters/telegram-api-client.mjs` | Adapter: HTTP к Telegram API, `sendMessage`, `setWebhook`, DTO наружу |
 | `src/adapters/frankfurter-api-client.mjs` | Adapter: HTTP к Frankfurter, курс одной пары, `null` для неизвестной валюты |
 | `src/adapters/weather-api-client.mjs` | Adapter: HTTP к WeatherAPI.com, `lang=ru`, `null` для неизвестного города |
+| `src/adapters/joke-api-client.mjs` | Adapter: HTTP к JokeAPI, `safe-mode`, `null` для неизвестной категории и категории без безопасных шуток |
 | `src/config.mjs` | читает `BOT_TOKEN`, `TELEGRAM_WEBHOOK_SECRET`, `WEATHER_API_KEY`, `PUBLIC_URL` из окружения, экспортирует объект `config` и падает при отсутствии значений |
 | `.env.example` | шаблон переменных окружения с пустыми значениями |
 | `docs/specs/*.md` | ТЗ: команды, ошибки, формат ответов |
@@ -56,18 +71,21 @@
 | Composition root | `src/index.mjs` | — | `PORT`, `PUBLIC_URL`, `serve()`, регистрация вебхука, логирование в `console` |
 | Presentation | `src/presentation/http-app.mjs` | `httpApp` | Hono-экземпляр, маршрут `/health`, монтирование роутера, `notFound` |
 | Presentation | `src/presentation/telegram-webhook-router.mjs` | `telegramWebhookRouter` | маршрут вебхука, проверка секрета, выбор `message`, вызов диспетчера |
-| Presentation | `src/presentation/telegram-messages-router.mjs` | `telegramMessagesRouter` | разбор команды и аргументов `/convert`, `/weather`, выбор use case |
+| Presentation | `src/presentation/telegram-messages-router.mjs` | `telegramMessagesRouter` | разбор команды и аргументов `/convert`, `/weather`, `/joke`, выбор use case |
 | Presentation | `src/presentation/convert-currency-presenter.mjs` | `convertCurrencyPresenter` | генерация текстов `/convert` |
 | Presentation | `src/presentation/show-weather-presenter.mjs` | `showWeatherPresenter` | генерация текстов `/weather` |
+| Presentation | `src/presentation/show-joke-presenter.mjs` | `showJokePresenter` | генерация текстов `/joke`, оформление шуток |
 | Presentation | `src/presentation/start-message-presenter.mjs` | `startMessagePresenter` | генерация текста `/start` |
 | Presentation | `src/presentation/default-reply-presenter.mjs` | `defaultReplyPresenter` | генерация текста ответа по умолчанию |
 | Application | `src/application/start-message-use-case.mjs` | `startMessageUseCase` | приветствие на `/start`, текст из презентера + отправка сразу |
 | Application | `src/application/convert-currency-use-case.mjs` | `convertCurrencyUseCase` | валидация `amount`, `from`, `to`, `frankfurterApiClient.getRate()`, текст из презентера + отправка сразу |
 | Application | `src/application/show-weather-use-case.mjs` | `showWeatherUseCase` | погода по готовому `city`, `weatherApiClient.getCurrentWeather()`, текст из презентера + отправка сразу |
+| Application | `src/application/show-joke-use-case.mjs` | `showJokeUseCase` | валидация `category`/`argsCount`, `jokeApiClient.getJoke()`, текст из презентера + отправка сразу |
 | Application | `src/application/default-reply-use-case.mjs` | `defaultReplyUseCase` | ответ на всё остальное, текст из презентера + отправка сразу |
 | Adapter | `src/adapters/telegram-api-client.mjs` | `telegramApiClient` | HTTP к Telegram API, DTO, `sendMessage`, `setWebhook` |
 | Adapter | `src/adapters/frankfurter-api-client.mjs` | `frankfurterApiClient` | HTTP к Frankfurter, DTO `{ base, quote, rate, date }`, `null` для 422 |
 | Adapter | `src/adapters/weather-api-client.mjs` | `weatherApiClient` | HTTP к WeatherAPI.com, DTO погоды, `null` для 400 + 1006 |
+| Adapter | `src/adapters/joke-api-client.mjs` | `jokeApiClient` | HTTP к JokeAPI, DTO `{ type, joke, setup, delivery }`, `null` для 400 + `error: true` |
 
 ## Правила зависимостей
 
@@ -79,8 +97,8 @@
 - `presentation/telegram-webhook-router.mjs` импортирует
   `telegramMessagesRouter` и `config` из `src/config.mjs`;
 - `presentation/telegram-messages-router.mjs` импортирует
-  `startMessageUseCase`, `convertCurrencyUseCase`, `showWeatherUseCase`
-  и `defaultReplyUseCase`;
+  `startMessageUseCase`, `convertCurrencyUseCase`, `showWeatherUseCase`,
+  `showJokeUseCase` и `defaultReplyUseCase`;
 - `startMessageUseCase` импортирует `telegramApiClient`
   и `startMessagePresenter`;
 - `defaultReplyUseCase` импортирует `telegramApiClient`
@@ -89,8 +107,11 @@
   `telegramApiClient` и `convertCurrencyPresenter`;
 - `showWeatherUseCase` импортирует `weatherApiClient`, `telegramApiClient`
   и `showWeatherPresenter`;
+- `showJokeUseCase` импортирует `jokeApiClient`, `telegramApiClient`
+  и `showJokePresenter`;
 - `telegramApiClient` и `weatherApiClient` читают `config` из
-  `src/config.mjs`, `frankfurterApiClient` не импортирует ничего;
+  `src/config.mjs`, `frankfurterApiClient` и `jokeApiClient` не импортируют
+  ничего;
 - Application не знает про Presentation, кроме своих презентеров: все
   use cases импортируют соответствующий presenter (см. ниже); Adapter
   не знает ни про Application, ни про Presentation;
@@ -118,11 +139,12 @@
   и аргументы, убирает лишние пробелы, нормализует представление полей
   (регистр, запятая → точка) и передаёт их в Application;
 - в Application передаются поля, нужные сценарию
-  (`{ chatId, amount, from, to, argsCount }`, `{ chatId, city }`),
-  а не сырой текст сообщения;
+  (`{ chatId, amount, from, to, argsCount }`, `{ chatId, city }`,
+  `{ chatId, category, argsCount }`), а не сырой текст сообщения;
 - use case валидирует поля через `validateRequest`:
   `convertCurrencyUseCase` — количество аргументов, сумму и коды валют,
-  `showWeatherUseCase` — что город не пустой;
+  `showWeatherUseCase` — что город не пустой,
+  `showJokeUseCase` — что аргументов не больше одного;
 - если валидация не прошла, use case сам отвечает подсказкой;
 - бизнес-проверки (существование валюты, доступность внешнего API)
   выполняет Application/Adapter, а не Presentation;
@@ -183,6 +205,22 @@
     description, windKph, humidity }`;
   - поля ответа `location.*` и `current.*` не покидают адаптер.
 
+### Adapter — `jokeApiClient`
+
+- `baseUrl = "https://v2.jokeapi.dev"`; ключ не нужен, лимит —
+  120 запросов в минуту.
+- `getJoke(category) -> Promise<DTO | null>`
+  - `GET /joke/<category>?safe-mode`, без категории подставляется `Any`;
+    категория кодируется `encodeURIComponent`;
+  - `null` означает «для категории нет шуток»: JokeAPI отвечает `400`
+    с `error: true` (неизвестная категория или нет безопасных шуток);
+  - прочие `!ok`, `error: true` без `400`, не-JSON ответ, отсутствие
+    `joke`/`setup`/`delivery` или неизвестный `type` → `Error`
+    (`Joke API: getJoke - ...`);
+  - DTO: `{ type, joke, setup, delivery }`, где `type` — `single` или
+    `twopart`, а неиспользуемые поля равны `null`;
+  - шутка не переводится: текст показывается как есть, на языке источника.
+
 ### Application — `startMessageUseCase`
 
 - `execute({ chatId, userName }) -> null`: сразу отправляет приветствие;
@@ -235,6 +273,30 @@ Presentation разбирает `/convert` (`parseConvertArgs`) и нормал�
 Разбор `/weather` — забота Presentation: роутер вызывает `parseWeatherCity`
 и передаёт use case готовый `city`; проверка пустоты — в use case
 (`validateRequest`).
+
+### Application — `showJokeUseCase`
+
+- `validateRequest({ category, argsCount }) -> object | null`: категория
+  необязательна; `argsCount` должен быть `0` или `1`. При одном аргументе
+  категория не должна быть пустой; иначе `null`.
+- `execute({ chatId, category, argsCount }) -> null`: валидирует запрос,
+  получает шутку и сразу отправляет её;
+  - `chatId` нет — возвращает `null` и ничего не отправляет;
+  - неверный формат (`/joke programming please`) →
+    `showJokePresenter.buildInvalidRequestText()`;
+  - `category` — уже разобранное роутером одно слово; без категории
+    передаётся пустая строка и `argsCount: 0`;
+  - `null` от `getJoke` →
+    `showJokePresenter.buildNotFoundText(request.category)`;
+  - сбой JokeAPI → `showJokePresenter.buildFallbackText()`;
+  - успех → `showJokePresenter.buildJokeText(joke)`;
+  - тексты и оформление шуток — в `showJokePresenter`;
+    use case сам строки не собирает;
+  - ошибку отправки в Telegram не гасит.
+
+Разбор `/joke` — забота Presentation: роутер вызывает `parseJokeArgs`
+и передаёт use case `category` и `argsCount`; проверка количества
+аргументов — в use case (`validateRequest`).
 
 ### Application — `defaultReplyUseCase`
 
@@ -289,15 +351,36 @@ Presentation разбирает `/convert` (`parseConvertArgs`) и нормал�
 - `showWeatherUseCase` импортирует презентер и вызывает нужный `build*`
   перед `sendMessage`; сам use case строки не собирает.
 
+### Presentation — `showJokePresenter`
+
+- Чистый презентер: получает данные, возвращает строку, не отправляет
+  сообщения и не знает про Telegram API.
+- `withHint(text) -> string`: добавляет подсказку формата
+  «Формат: /joke или /joke <категория>» и пример
+  «Например: /joke programming»; используется в двух сообщениях.
+- `buildInvalidRequestText() -> string`: «🤔 Не понял запрос.» + `withHint`.
+- `buildNotFoundText(category) -> string`:
+  «❌ Не нашёл шуток в категории «…».» + `withHint`; без категории
+  остаётся «❌ Не нашёл шуток.» без подстановки.
+- `buildFallbackText() -> string`: «⚠️ Сервис шуток сейчас недоступен,
+  попробуй позже.».
+- `buildJokeText(joke) -> string`:
+  - `single` — `😄 <текст шутки>`;
+  - `twopart` — `😄 <завязка>`, пустая строка, `<развязка>`.
+- Шутка не переводится и не переформатируется: текст показывается как есть.
+- `showJokeUseCase` импортирует презентер и вызывает нужный `build*`
+  перед `sendMessage`; сам use case строки не собирает.
+
 ### Presentation — `startMessagePresenter`
 
 - Чистый презентер: возвращает строку, не отправляет сообщения и не знает
   про Telegram API.
 - `buildGreetingText(userName) -> string`:
-  - имя есть — `👋 Привет, <имя>! Я умею конвертировать валюты и показывать
-    погоду.`;
+  - имя есть — `👋 Привет, <имя>! Я умею конвертировать валюты, показывать
+    погоду и шутить.`;
   - имени нет или оно пустое — `👋 Привет! …` без обращения;
-  - далее «Попробуй, например:», `/convert 100 USD EUR`, `/weather Минск`.
+  - далее «Попробуй, например:», `/convert 100 USD EUR`, `/weather Минск`,
+    `/joke programming`.
 - Общий фрагмент приветствия используется в двух ветках, поэтому лежит
   в локальной переменной; примеры команд используются один раз и остаются
   внутри метода.
@@ -311,6 +394,7 @@ Presentation разбирает `/convert` (`parseConvertArgs`) и нормал�
   - `/convert <сумма> <из валюты> <в валюту> — конвертация, например
     /convert 100 USD EUR`;
   - `/weather <город> — погода сейчас, например /weather Минск`;
+  - `/joke [категория] — шутка, например /joke programming`;
   - `/start` в списке не повторяется: приветствие уже было.
 - Текст используется в одном методе, поэтому остаётся внутри него.
 
@@ -345,19 +429,24 @@ Presentation разбирает `/convert` (`parseConvertArgs`) и нормал�
 - команда — первое слово, нижний регистр, суффикс `@bot_name`
   отбрасывается (`/START@MyBot` → `/start`);
 - лишние пробелы в начале, конце и между словами не влияют;
-- аргументы: `/convert` — весь массив, `/weather` — город из `args`;
+- аргументы: `/convert` — весь массив, `/weather` — город из `args`,
+  `/joke` — необязательная категория и количество аргументов;
 - `parseConvertArgs(args)`: приводит сумму (trim, запятая → точка),
   коды валют (верхний регистр) и количество аргументов к полям
   `{ amount, from, to, argsCount }`; не валидирует;
 - `parseWeatherCity(args)`: `args.join(" ")` с `trim`; возвращает город,
   в том числе пустую строку; не валидирует;
-- ветвление — `switch` по `this.commands.start` / `convert` / `weather`
-  и `default`;
+- `parseJokeArgs(args)`: берёт первое слово как `category` с `trim`
+  и количество аргументов; не валидирует;
+- ветвление — `switch` по `this.commands.start` / `convert` / `weather` /
+  `joke` и `default`;
 - `/start` → `startMessageUseCase.execute({ chatId, userName })`;
 - `/convert` → `convertCurrencyUseCase.execute` с полями `chatId`,
   `amount`, `from`, `to`, `argsCount`; валидация — внутри use case;
 - `/weather` → `showWeatherUseCase.execute` с полями `chatId`, `city`;
   валидация города — внутри use case;
+- `/joke` → `showJokeUseCase.execute` с полями `chatId`, `category`,
+  `argsCount`; валидация категории — внутри use case;
 - всё остальное, включая неизвестные команды и сообщения без текста, →
   `defaultReplyUseCase.execute({ chatId })`;
 - Presentation не читает `update.*` и не делает HTTP.
@@ -388,6 +477,14 @@ Telegram Bot API
                                 -> null (город не найден) -> sendMessage(chatId, «Не нашёл город» + формат)
                                 -> сбой -> sendMessage(chatId, «Сервис погоды недоступен»)
                                 -> DTO -> sendMessage(chatId, погода)
+            -> /joke [категория] -> parseJokeArgs(args)
+                 -> { category, argsCount } -> showJokeUseCase.execute(...)
+                      -> validateRequest
+                           -> аргументов больше одного -> sendMessage(chatId, «Не понял запрос» + формат)
+                           -> { category } -> getJoke(category | Any)
+                                -> null (нет шуток в категории) -> sendMessage(chatId, «Не нашёл шуток» + формат)
+                                -> сбой -> sendMessage(chatId, «Сервис шуток недоступен»)
+                                -> DTO -> sendMessage(chatId, шутка)
             -> иначе -> defaultReplyUseCase.execute({ chatId })
                  -> сразу -> sendMessage(chatId, «Рад буду помочь…» + список)
        -> 200 {}
@@ -396,7 +493,8 @@ Telegram Bot API
 ## Ошибки
 
 - внешние API бросают `Error` только на настоящий сбой; «неизвестная
-  валюта» и «город не найден» — это `null`, пользовательские случаи;
+  валюта», «город не найден» и «нет шуток в категории» — это `null`,
+  пользовательские случаи;
 - правило: сбой внешнего источника — не повод для `500`; use case сам
   отправляет fallback-сообщение из презентера, а `500` остаётся только
   для сбоя отправки в Telegram (тогда Telegram повторит доставку);
@@ -404,8 +502,11 @@ Telegram Bot API
   возвращает `null`, use case отвечает подсказкой;
 - отсутствующий город — не ошибка: `showWeatherUseCase.validateRequest`
   возвращает `null`, use case отвечает подсказкой;
-- неизвестная валюта и неизвестный город — не ошибки: use case отвечает
+- неверный формат `/joke` (лишние слова) — не ошибка:
+  `showJokeUseCase.validateRequest` возвращает `null`, use case отвечает
   подсказкой;
+- неизвестная валюта, неизвестный город, неизвестная категория и категория
+  без безопасных шуток — не ошибки: use case отвечает подсказкой;
 - `setWebhook` ошибки не бросает: пишет в консоль и возвращает `undefined`;
 - роутер не оборачивает `c.req.json()` в `try/catch`: битый JSON даёт `500`;
 - несовпадение secret-token даёт `401`;
@@ -433,6 +534,8 @@ Telegram Bot API
   курс одной пары в пути, квот нет;
 - `weatherApiClient` требует ключ: `https://api.weatherapi.com/v1`,
   `current.json?key=...&q=<город>&lang=ru`;
+- `jokeApiClient` не требует ключа: `https://v2.jokeapi.dev`,
+  `joke/<категория>?safe-mode`, без категории — `Any`;
 - порт: `PORT` из окружения, по умолчанию `3002`;
 - адрес туннеля: `PUBLIC_URL` из окружения; путь `/telegram/webhook`
   добавляет `src/index.mjs`; переменная обязательна для регистрации
@@ -463,14 +566,15 @@ Telegram Bot API
   - `GET /health` → `200 { "status": "ok" }`;
   - webhook без/с неверным secret-token → `401`, сообщение не отправлено;
   - `/start` и `/START@MyBot` → приветствие с именем и примерами
-    `/convert 100 USD EUR`, `/weather Минск`;
+    `/convert 100 USD EUR`, `/weather Минск`, `/joke programming`;
   - `/start` без имени → `👋 Привет!` без обращения;
   - `startMessagePresenter`: `buildGreetingText` с именем и без имени
     даёт ожидаемые приветствия и примеры команд;
   - `defaultReplyPresenter`: `buildCommandsText` даёт обязательную фразу
-    и список `/convert` и `/weather` без `/start`;
+    и список `/convert`, `/weather` и `/joke` без `/start`;
   - `привет`, `/foo`, стикер (сообщение без `text`) → «Рад буду помочь,
-    выбери команду:» и список из `/convert` и `/weather` без `/start`;
+    выбери команду:» и список из `/convert`, `/weather` и `/joke`
+    без `/start`;
   - `/convert 100 usd eur` → `💱 100 USD = … EUR` и курс с датой;
   - `/convert@Bot 12,5 EUR RUB` → запятая и суффикс работают;
   - `/convert`, `/convert abc USD EUR`, `/convert 100 USD`,
@@ -489,6 +593,18 @@ Telegram Bot API
   - `showWeatherPresenter`: `buildMissingCityText`, `buildFallbackText`,
     `buildNotFoundText`, `buildWeatherText` дают ожидаемые тексты
     и не ходят в сеть;
+  - `/joke`, `/joke programming`, `/Joke@Bot PROGRAMMING` → шутка;
+  - шутка из одной части → текст, из двух частей → завязка, пустая
+    строка, развязка;
+  - `/joke programming please` → «Не понял запрос» + формат;
+  - `/joke foo` (`400` + `error: true`) → «Не нашёл шуток в категории» +
+    формат;
+  - сбой JokeAPI (`5xx`, сеть, не-JSON) → «Сервис шуток сейчас недоступен…»;
+  - `showJokePresenter`: `buildInvalidRequestText`, `buildNotFoundText`,
+    `buildFallbackText`, `buildJokeText` дают ожидаемые тексты
+    и не ходят в сеть;
+  - `getJoke` `400` + `error: true` → `null`, прочие `!ok`/не-JSON/
+    неизвестный `type` → `Error`;
   - `edited_message` и `channel_post` → `200 {}`, `sendMessage` не вызван;
   - битый JSON → `500` (текущее поведение);
   - `getRate` 422 → `null`, прочие `!ok`/не-JSON/`rate <= 0` → `Error`;
@@ -508,7 +624,8 @@ Telegram Bot API
   остальное живёт внутри него — общий текст выносится в helper-метод
   (например, `withHint`) или свойство, одноразовый текст остаётся внутри
   своего метода; вспомогательные функции методами
-  (`parseConvertArgs`, `validateRequest`, `buildWeatherText`), команды —
+  (`parseConvertArgs`, `parseWeatherCity`, `parseJokeArgs`,
+  `validateRequest`, `buildWeatherText`, `buildJokeText`), команды —
   вложенным объектом `telegramMessagesRouter.commands`;
 - Hono-объекты настраиваются цепочкой в том же выражении:
   `new Hono().route(...).notFound(...)`, `new Hono().post(...)`;
@@ -520,16 +637,16 @@ Telegram Bot API
 ## История решений (чтобы не откатывать назад)
 
 - polling заменён на вебхук; `getUpdates` удалён из адаптера как мёртвый код;
-- команды сведены к `/start`, `/convert`, `/weather`; эхо, `/joke`
-  и `/help` удалены вместе с адаптером jokeapi.dev;
+- команды сведены к `/start`, `/convert`, `/weather`; эхо и `/help`
+  удалены;
 - `/convert` принимает `<сумма> <из> <в>` и конвертирует в любую валюту,
   а не только в USD; старый формат `[сумма] <валюта> → USD` отменён;
 - суммы и курсы форматируются в `en-US`: точка в дроби, запятые в тысячах,
   дата курса — `YYYY-MM-DD`, как в ТЗ;
 - погода переведена с wttr.in на WeatherAPI.com: `lang=ru`, ключ
   `WEATHER_API_KEY`, `null` для `400` + `1006`;
-- ответ по умолчанию заменил эхо: обязательная фраза и список `/convert`
-  и `/weather` без `/start`;
+- ответ по умолчанию заменил эхо: обязательная фраза и список `/convert`,
+  `/weather` и `/joke` без `/start`;
 - `edited_message` больше не обрабатывается как новое сообщение: правки
   игнорируются, `200 {}`;
 - сообщение без текста больше не теряется: оно уходит в ответ по умолчанию;
@@ -564,4 +681,10 @@ Telegram Bot API
 - импорт презентеров из Application помечен как **временное решение**:
   use case остаётся отправителем, пока не начнёт возвращать результат,
   после чего презентеры будет вызывать Presentation; новые use cases
-  не должны закреплять этот импорт как постоянный.
+  не должны закреплять этот импорт как постоянный;
+- по ТЗ `docs/specs/03-joke.md` возвращена команда `/joke [категория]`:
+  JokeAPI без ключа, `safe-mode`, без категории — `Any`, шутка показывается
+  как есть; одно- и двухчастные шутки оформляет `showJokePresenter`;
+- `jokeApiClient` отличает «нет шуток» (`400` + `error: true`) от сбоя
+  сервиса (прочие ошибки → `Error` → fallback), чтобы не путать
+  пользовательскую ситуацию с недоступностью JokeAPI.

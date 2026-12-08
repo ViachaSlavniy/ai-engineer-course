@@ -1,0 +1,65 @@
+@startuml UC_ShowJoke
+title Сценарий — Случайная шутка (/joke)
+
+actor "Пользователь" as user
+participant "Бот" as bot
+
+== Запрос шутки ==
+
+user -> bot : "/joke" или "/joke <категория>"
+activate bot
+
+alt Шутка получена
+    note right of bot
+        Пример: /joke programming
+    end note
+    alt Шутка из одной части
+        bot --> user : "😄 <текст шутки>"
+    else Шутка из двух частей
+        bot --> user : "😄 <завязка>"
+        bot --> user : " "
+        bot --> user : "<развязка>"
+    end
+else Формат запроса нарушен
+    note right of bot
+        Пример: /joke programming please
+    end note
+    bot --> user : "🤔 Не понял запрос."
+    bot --> user : "Формат: /joke или /joke <категория>\nНапример: /joke programming"
+else Для категории нет шуток
+    note right of bot
+        Пример: /joke foo
+    end note
+    bot --> user : "❌ Не нашёл шуток в категории «foo»."
+    bot --> user : "Формат: /joke или /joke <категория>\nНапример: /joke programming"
+else Сервис шуток недоступен
+    bot --> user : "⚠️ Сервис шуток сейчас недоступен, попробуй позже."
+end
+
+deactivate bot
+
+note right of bot
+    Категория — одно слово, регистр не важен:
+    programming = Programming.
+    Без категории шутка выбирается из любой.
+end note
+
+note over user, bot
+    Шутки запрашиваются только безопасные.
+    Текст показывается как есть, на английском,
+    без перевода: одна часть — текстом,
+    две части — завязка, пустая строка, развязка.
+end note
+
+note over user, bot
+    Команда не зависит от регистра, а в группе
+    имя бота не мешает ответу:
+    /Joke@ИмяБота PROGRAMMING
+end note
+
+note over user, bot
+    Лишние слова после категории
+    (/joke programming please) — неверный формат
+end note
+
+@enduml

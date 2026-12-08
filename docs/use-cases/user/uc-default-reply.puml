@@ -4,7 +4,7 @@ title Сценарий — Ответ на любое непонятное со�
 actor "Пользователь" as user
 participant "Бот" as bot
 
-== Сообщение, не являющееся /start, /convert или /weather ==
+== Сообщение, не являющееся /start, /convert, /weather или /joke ==
 
 alt Обычный текст или неизвестная команда
     user -> bot : "привет" или "/foo"
@@ -16,6 +16,7 @@ activate bot
 bot --> user : "Рад буду помочь, выбери команду:"
 bot --> user : "/convert <сумма> <из валюты> <в валюту> — конвертация, например /convert 100 USD EUR"
 bot --> user : "/weather <город> — погода сейчас, например /weather Минск"
+bot --> user : "/joke [категория] — шутка, например /joke programming"
 deactivate bot
 
 note right of bot
@@ -27,7 +28,8 @@ end note
 note over user, bot
     Бот определяет сценарий по первому слову:
     /start — приветствие, /convert — конвертация,
-    /weather — погода, всё остальное — этот ответ
+    /weather — погода, /joke — шутка,
+    всё остальное — этот ответ
 end note
 
 note over user, bot

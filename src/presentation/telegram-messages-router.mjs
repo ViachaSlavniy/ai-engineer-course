@@ -1,5 +1,6 @@
 import { convertCurrencyUseCase } from "../application/convert-currency-use-case.mjs";
 import { defaultReplyUseCase } from "../application/default-reply-use-case.mjs";
+import { showJokeUseCase } from "../application/show-joke-use-case.mjs";
 import { showWeatherUseCase } from "../application/show-weather-use-case.mjs";
 import { startMessageUseCase } from "../application/start-message-use-case.mjs";
 
@@ -7,7 +8,8 @@ import { startMessageUseCase } from "../application/start-message-use-case.mjs";
 // PRESENTATION: Telegram messages router
 // Разбирает текст сообщения и выбирает use case по команде.
 // /start -> приветствие, /convert <сумма> <из> <в> -> конвертация,
-// /weather <город> -> погода, всё остальное -> ответ по умолчанию.
+// /weather <город> -> погода, /joke [категория] -> шутка,
+// всё остальное -> ответ по умолчанию.
 // ---------------------------------------------------------------------
 
 export const telegramMessagesRouter = {
@@ -17,6 +19,7 @@ export const telegramMessagesRouter = {
         start: "/start",
         convert: "/convert",
         weather: "/weather",
+        joke: "/joke",
     },
 
     // Приводит аргументы /convert к полям; валидация — в use case.
@@ -32,6 +35,15 @@ export const telegramMessagesRouter = {
     // Город — весь хвост команды; пустую строку проверяет use case.
     parseWeatherCity(args) {
         return args.join(" ").trim();
+    },
+
+    // Категория — необязательное одно слово; количество аргументов
+    // проверяет use case.
+    parseJokeArgs(args) {
+        return {
+            category: String(args[0] ?? "").trim(),
+            argsCount: args.length,
+        };
     },
 
     async route({ chatId, text, userName }) {
@@ -59,6 +71,12 @@ export const telegramMessagesRouter = {
                 return showWeatherUseCase.execute({
                     chatId,
                     city: this.parseWeatherCity(args),
+                });
+            case this.commands.joke:
+                // Категория необязательна, лишние слова проверяет use case.
+                return showJokeUseCase.execute({
+                    chatId,
+                    ...this.parseJokeArgs(args),
                 });
             default:
                 // Обычный текст, неизвестная команда и сообщения без текста.
