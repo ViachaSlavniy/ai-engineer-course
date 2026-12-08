@@ -24,7 +24,7 @@
 | Файл / папка | Роль |
 | --- | --- |
 | `src/index.mjs` | composition root: читает `PORT` и `PUBLIC_URL`, поднимает сервер, регистрирует вебхук |
-| `src/presentation/http-app.mjs` | Hono-приложение: монтирует роутер по `/telegram`, задаёт `notFound` |
+| `src/presentation/http-app.mjs` | Hono-приложение: маршрут `GET /health`, монтирует роутер по `/telegram`, задаёт `notFound` |
 | `src/presentation/telegram-webhook-router.mjs` | маршрут `POST /telegram/webhook`: проверка секрета, выбор `message`, `chatId`, `text`, `userName`, вызов диспетчера |
 | `src/presentation/telegram-messages-router.mjs` | разбор команды и аргументов `/convert`, `/weather`, выбор use case: `/start`, `/convert`, `/weather`, иначе ответ по умолчанию |
 | `src/presentation/convert-currency-presenter.mjs` | Presentation: тексты ответов `/convert` |
@@ -54,7 +54,7 @@
 | Слой | Файл | Экспорт | Ответственность |
 | --- | --- | --- | --- |
 | Composition root | `src/index.mjs` | — | `PORT`, `PUBLIC_URL`, `serve()`, регистрация вебхука, логирование в `console` |
-| Presentation | `src/presentation/http-app.mjs` | `httpApp` | Hono-экземпляр, монтирование роутера, `notFound` |
+| Presentation | `src/presentation/http-app.mjs` | `httpApp` | Hono-экземпляр, маршрут `/health`, монтирование роутера, `notFound` |
 | Presentation | `src/presentation/telegram-webhook-router.mjs` | `telegramWebhookRouter` | маршрут вебхука, проверка секрета, выбор `message`, вызов диспетчера |
 | Presentation | `src/presentation/telegram-messages-router.mjs` | `telegramMessagesRouter` | разбор команды и аргументов `/convert`, `/weather`, выбор use case |
 | Presentation | `src/presentation/convert-currency-presenter.mjs` | `convertCurrencyPresenter` | генерация текстов `/convert` |
@@ -319,6 +319,8 @@ Presentation разбирает `/convert` (`parseConvertArgs`) и нормал�
 `presentation/http-app.mjs`:
 
 - `httpApp = new Hono()`;
+- `GET /health` — `200 { status: "ok" }`; используется для проверки
+  живости сервиса, Telegram и внешние API не задействует;
 - `httpApp.route("/telegram", telegramWebhookRouter)`;
 - `notFound` — `404 { message: "Not Found ☕️", code: "404" }`.
 
@@ -458,6 +460,7 @@ Telegram Bot API
 - маршрут удобно проверять через `app.request(...)` у `httpApp`
   с заголовком `X-Telegram-Bot-Api-Secret-Token`;
 - обязательные сценарии:
+  - `GET /health` → `200 { "status": "ok" }`;
   - webhook без/с неверным secret-token → `401`, сообщение не отправлено;
   - `/start` и `/START@MyBot` → приветствие с именем и примерами
     `/convert 100 USD EUR`, `/weather Минск`;
