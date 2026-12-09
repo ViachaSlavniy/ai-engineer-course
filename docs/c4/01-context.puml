@@ -1,12 +1,12 @@
 @startuml 01-context
 !include <C4/C4_Context>
 
-title C4 — Уровень 1: Контекст системы (AS IS = TO BE)\nTelegram-бот: конвертер валют, погода и шутки
+title C4 — Уровень 1: Контекст системы (AS IS = TO BE)\nTelegram-бот: конвертер валют, погода, шутки и фото собак
 LAYOUT_LEFT_RIGHT()
 
-Person(user, "Пользователь Telegram", "Пишет боту в личный чат или в группу; пользуется командами /start, /convert, /weather и /joke")
+Person(user, "Пользователь Telegram", "Пишет боту в личный чат или в группу; пользуется командами /start, /convert, /weather, /joke и /dog")
 
-System(bot, "Telegram-бот: конвертер валют, погода и шутки", "Hono-приложение на Node.js: принимает вебхук Telegram, приветствует по /start с обращением по имени, пересчитывает сумму из одной валюты в другую по /convert, показывает текущую погоду по /weather {город}, присылает безопасную шутку по /joke [категория], на любое другое сообщение отвечает списком команд")
+System(bot, "Telegram-бот: конвертер валют, погода, шутки и фото собак", "Hono-приложение на Node.js: принимает вебхук Telegram, приветствует по /start с обращением по имени, пересчитывает сумму из одной валюты в другую по /convert, показывает текущую погоду по /weather {город}, присылает безопасную шутку по /joke [категория] и случайное фото собаки по /dog, на любое другое сообщение отвечает списком команд")
 
 System_Ext(telegram, "Telegram Bot API", "Облачный API Telegram: доставляет апдейты по вебхуку и отправляет сообщения от имени бота")
 
@@ -16,12 +16,15 @@ System_Ext(weatherApi, "WeatherAPI.com", "Текущая погода по го�
 
 System_Ext(jokeApi, "JokeAPI", "Случайные безопасные шутки: GET /joke/{категория}?safe-mode, JSON, без ключа; без категории используется Any")
 
+System_Ext(dogApi, "Dog CEO API", "Случайные фото собак: GET /breeds/image/random, JSON, без ключа")
+
 Rel(user, telegram, "Отправляет сообщение боту")
 Rel(telegram, bot, "POST /telegram/webhook", "HTTPS, JSON, X-Telegram-Bot-Api-Secret-Token")
-Rel(bot, telegram, "sendMessage, setWebhook", "HTTPS, JSON")
+Rel(bot, telegram, "sendMessage, sendPhoto, setWebhook", "HTTPS, JSON")
 Rel(bot, frankfurterApi, "getRate(из, в)", "HTTPS, JSON")
 Rel(bot, weatherApi, "getCurrentWeather(город)", "HTTPS, JSON, ключ в параметре key")
 Rel(bot, jokeApi, "getJoke(категория)", "HTTPS, JSON, безопасный режим, без ключа")
+Rel(bot, dogApi, "getRandomDogPhoto()", "HTTPS, JSON, без ключа")
 Rel(telegram, user, "Доставляет ответ")
 
 note right of bot
@@ -29,15 +32,17 @@ note right of bot
   совпадает с целевым состоянием по ТЗ.
   Один процесс Node.js, вебхук, без БД и очередей.
   Команды: /start, /convert {сумма} {из} {в},
-  /weather {город}, /joke [категория].
-  Эха и /help нет: любое сообщение вне четырёх команд
+  /weather {город}, /joke [категория], /dog.
+  Эха и /help нет: любое сообщение вне пяти команд
   получает ответ по умолчанию со списком команд.
+  /dog присылает случайное фото картинкой, без подписи;
+  слова после команды игнорируются.
   Шутки запрашиваются в безопасном режиме и показываются
   как есть, на языке источника.
   Валидация входа — в use cases, тексты всех ответов — в presenters.
   Секреты (BOT_TOKEN, TELEGRAM_WEBHOOK_SECRET, WEATHER_API_KEY)
   читаются из окружения, шаблон — .env.example; адрес вебхука — PUBLIC_URL.
-  JokeAPI и Frankfurter работают без ключа.
+  JokeAPI, Frankfurter и Dog CEO работают без ключа.
 end note
 
 SHOW_LEGEND()

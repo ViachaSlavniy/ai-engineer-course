@@ -1,7 +1,7 @@
 @startuml 04-deployment-local
 !include <C4/C4_Deployment>
 
-title C4 — Диаграмма развёртывания: локальная разработка\nTelegram-бот: конвертер валют, погода и шутки
+title C4 — Диаграмма развёртывания: локальная разработка\nTelegram-бот: конвертер валют, погода, шутки и фото собак
 
 Deployment_Node(userDevice, "Устройство пользователя", "Смартфон или ПК") {
     Container(telegramClient, "Telegram-клиент", "Мобильное или десктопное приложение", "Отправляет сообщения и показывает ответы бота")
@@ -23,13 +23,17 @@ Deployment_Node(jokeCloud, "Сервис JokeAPI", "Внешний сервис,
     Container(jokeApi, "JokeAPI v2", "v2.jokeapi.dev, HTTPS/JSON", "Отдаёт случайную безопасную шутку по GET /joke/{категория}?safe-mode, без категории — Any; ключ не нужен")
 }
 
+Deployment_Node(dogCloud, "Сервис Dog CEO", "Внешний сервис, HTTPS") {
+    Container(dogApi, "Dog CEO API", "dog.ceo/api, HTTPS/JSON", "Отдаёт адрес случайного фото собаки по GET /breeds/image/random, ключ не нужен")
+}
+
 Deployment_Node(tunnelNode, "Публичный HTTPS-туннель", "ngrok или localhost.run (npm run tunnel)") {
     Container(tunnel, "Reverse proxy", "TLS-терминация", "Пробрасывает POST /telegram/webhook на localhost:3002")
 }
 
 Deployment_Node(host, "Машина разработчика", "Windows / Linux, Node.js 22+") {
     Deployment_Node(process, "Процесс Node.js", "npm run dev / npm start, порт 3002 (или PORT)") {
-        Container(honoApp, "Hono HTTP-приложение", "Node.js, Hono 4, @hono/node-server", "index.mjs + маршруты вебхука и команд + use cases /start, /convert, /weather, /joke и ответа по умолчанию + presenters всех команд + адаптеры Telegram, Frankfurter, WeatherAPI.com и JokeAPI в одном процессе. Валидация входа — в use cases")
+        Container(honoApp, "Hono HTTP-приложение", "Node.js, Hono 4, @hono/node-server", "index.mjs + маршруты вебхука и команд + use cases /start, /convert, /weather, /joke, /dog и ответа по умолчанию + presenters всех команд + адаптеры Telegram, Frankfurter, WeatherAPI.com, JokeAPI и Dog CEO в одном процессе. Валидация входа — в use cases")
     }
     Container(secrets, "Локальная конфигурация и секреты", ".env и .env.local, не коммитятся", "BOT_TOKEN, TELEGRAM_WEBHOOK_SECRET, WEATHER_API_KEY, PUBLIC_URL; package.json загружает файлы через --env-file-if-exists. Шаблон — .env.example")
 }
@@ -37,10 +41,11 @@ Deployment_Node(host, "Машина разработчика", "Windows / Linux,
 BiRel_Right(userDevice, telegramCloud, "Сообщения и ответы", "HTTPS")
 Rel_Right(telegramCloud, tunnelNode, "POST /telegram/webhook", "HTTPS, порт 443")
 Rel_Down(tunnelNode, honoApp, "Проксирует запрос", "HTTP, localhost:3002")
-Rel_Up(honoApp, botApi, "sendMessage, setWebhook", "HTTPS, порт 443")
+Rel_Up(honoApp, botApi, "sendMessage, sendPhoto, setWebhook", "HTTPS, порт 443")
 Rel_Up(honoApp, frankfurterApi, "getRate (команда /convert)", "HTTPS, порт 443")
 Rel_Up(honoApp, weatherApi, "getCurrentWeather (команда /weather)", "HTTPS, порт 443, API-ключ")
 Rel_Up(honoApp, jokeApi, "getJoke (команда /joke)", "HTTPS, порт 443, без ключа, safe-mode")
+Rel_Up(honoApp, dogApi, "getRandomDogPhoto (команда /dog)", "HTTPS, порт 443, без ключа")
 Rel(honoApp, secrets, "читает окружение при старте", "--env-file-if-exists")
 
 note right of process

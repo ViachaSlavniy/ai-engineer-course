@@ -8,7 +8,8 @@ export const startMessagePresenter = {
     buildGreetingText(userName) {
         const name = typeof userName === "string" ? userName.trim() : "";
         const greetingText =
-            "Я умею конвертировать валюты, показывать погоду и шутить.";
+            "Я умею конвертировать валюты, показывать погоду, шутить " +
+            "и присылать фото собак.";
         const greeting = name
             ? `👋 Привет, ${name}! ${greetingText}`
             : `👋 Привет! ${greetingText}`;
@@ -19,6 +20,7 @@ export const startMessagePresenter = {
             "/convert 100 USD EUR",
             "/weather Минск",
             "/joke programming",
+            "/dog",
         ].join("\n");
     },
 };

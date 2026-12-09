@@ -1,5 +1,6 @@
 import { convertCurrencyUseCase } from "../application/convert-currency-use-case.mjs";
 import { defaultReplyUseCase } from "../application/default-reply-use-case.mjs";
+import { showDogUseCase } from "../application/show-dog-use-case.mjs";
 import { showJokeUseCase } from "../application/show-joke-use-case.mjs";
 import { showWeatherUseCase } from "../application/show-weather-use-case.mjs";
 import { startMessageUseCase } from "../application/start-message-use-case.mjs";
@@ -9,7 +10,7 @@ import { startMessageUseCase } from "../application/start-message-use-case.mjs";
 // Разбирает текст сообщения и выбирает use case по команде.
 // /start -> приветствие, /convert <сумма> <из> <в> -> конвертация,
 // /weather <город> -> погода, /joke [категория] -> шутка,
-// всё остальное -> ответ по умолчанию.
+// /dog -> фото собаки, всё остальное -> ответ по умолчанию.
 // ---------------------------------------------------------------------
 
 export const telegramMessagesRouter = {
@@ -20,6 +21,7 @@ export const telegramMessagesRouter = {
         convert: "/convert",
         weather: "/weather",
         joke: "/joke",
+        dog: "/dog",
     },
 
     // Приводит аргументы /convert к полям; валидация — в use case.
@@ -78,6 +80,10 @@ export const telegramMessagesRouter = {
                     chatId,
                     ...this.parseJokeArgs(args),
                 });
+            case this.commands.dog:
+                // Слова после команды игнорируются:
+                // use case нужен только chatId.
+                return showDogUseCase.execute({ chatId });
             default:
                 // Обычный текст, неизвестная команда и сообщения без текста.
                 return defaultReplyUseCase.execute({ chatId });

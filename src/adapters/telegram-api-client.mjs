@@ -38,6 +38,35 @@ export const telegramApiClient = {
         return { messageId: data.result.message_id };
     },
 
+    async sendPhoto(chatId, photoUrl) {
+        const response = await fetch(`${this.baseUrl}/sendPhoto`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+                chat_id: chatId,
+                photo: photoUrl,
+            }),
+        });
+
+        let data;
+
+        try {
+            data = await response.json();
+        } catch {
+            throw new Error(
+                `Telegram API: sendPhoto - не-JSON ответ (HTTP ${response.status})`,
+            );
+        }
+
+        if (!data.ok) {
+            throw new Error(
+                `Telegram API: sendPhoto - ${data.description} (HTTP ${response.status})`,
+            );
+        }
+
+        return { messageId: data.result.message_id };
+    },
+
     async setWebhook(webhookUrl) {
         if (!webhookUrl) {
             console.log(

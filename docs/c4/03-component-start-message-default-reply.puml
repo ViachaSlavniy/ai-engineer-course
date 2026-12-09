@@ -19,9 +19,9 @@ Container_Boundary(app, "Hono HTTP-приложение") {
     Boundary(presentationLayer, "Presentation", $tags="presentationLayer") {
         Component(httpApp, "presentation/http-app.mjs", "Hono-приложение", "Монтирует telegramWebhookRouter по пути /telegram и задаёт notFound", $tags="presentation")
         Component(webhookRouter, "presentation/telegram-webhook-router.mjs", "Маршрут вебхука", "POST /telegram/webhook: проверяет secret-token, берёт update.message и вызывает telegramMessagesRouter.route({ chatId, text, userName })", $tags="presentation")
-        Component(messagesRouter, "presentation/telegram-messages-router.mjs", "Диспетчер команд", "/start → startMessageUseCase; /convert, /weather и /joke — на отдельных L3-диаграммах; всё остальное, включая сообщения без текста, → defaultReplyUseCase", $tags="presentation")
-        Component(startPresenter, "presentation/start-message-presenter.mjs", "Презентер /start", "buildGreetingText(userName): приветствие с обращением по имени или без него и примеры /convert, /weather и /joke", $tags="presentation")
-        Component(defaultReplyPresenter, "presentation/default-reply-presenter.mjs", "Презентер ответа по умолчанию", "buildCommandsText(): фраза «Рад буду помочь, выбери команду:» и список /convert, /weather и /joke без /start", $tags="presentation")
+        Component(messagesRouter, "presentation/telegram-messages-router.mjs", "Диспетчер команд", "/start → startMessageUseCase; /convert, /weather, /joke и /dog — на отдельных L3-диаграммах; всё остальное, включая сообщения без текста, → defaultReplyUseCase", $tags="presentation")
+        Component(startPresenter, "presentation/start-message-presenter.mjs", "Презентер /start", "buildGreetingText(userName): приветствие с обращением по имени или без него и примеры /convert, /weather, /joke и /dog", $tags="presentation")
+        Component(defaultReplyPresenter, "presentation/default-reply-presenter.mjs", "Презентер ответа по умолчанию", "buildCommandsText(): фраза «Рад буду помочь, выбери команду:» и список /convert, /weather, /joke и /dog без /start", $tags="presentation")
     }
 
     Boundary(applicationLayer, "Application", $tags="applicationLayer") {
@@ -47,7 +47,7 @@ Rel(telegramAdapter, telegram, "HTTPS / JSON")
 
 note bottom of app
   /start и ответ по умолчанию объединены: у сценариев мало логики
-  и общий путь до Telegram. /convert, /weather и /joke — на отдельных L3-диаграммах.
+  и общий путь до Telegram. /convert, /weather, /joke и /dog — на отдельных L3-диаграммах.
 end note
 
 SHOW_LEGEND()
