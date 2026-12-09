@@ -1,74 +1,78 @@
 import { jokeApiClient } from "../adapters/joke-api-client.mjs";
 import { telegramApiClient } from "../adapters/telegram-api-client.mjs";
+import { showJokePresenter } from "../presentation/show-joke-presenter.mjs";
 
 // ---------------------------------------------------------------------
 // APPLICATION: Show joke use case
-// Сценарий команды /joke: получить случайную шутку и отправить её в чат.
-// Категория приходит вторым словом команды: /joke Pun.
-// Отправка идёт сразу, без задержки: это ответ на команду, а не эхо.
+// Сценарий команды /joke [категория]: случайная безопасная шутка.
+// Роутер разбирает необязательную категорию, use case проверяет
+// количество аргументов. Тексты собирает showJokePresenter.
+// Шутка показывается как есть, без перевода.
 // ---------------------------------------------------------------------
 
 export const showJokeUseCase = {
-    // Если внешний API не ответил, пользователь всё равно получает ответ:
-    // без шутки, но с понятным текстом вместо 500 и молчания.
-    fallbackText:
-        "Не получилось достать шутку 😔 Сервис шуток сейчас недоступен, " +
-        "попробуй ещё раз чуть позже.",
-
-    // Приводим ввод к канонической категории из списка адаптера.
-    // Пустая категория и "any" — это "Any"; неизвестная даёт undefined.
-    resolveCategory(rawCategory) {
-        if (typeof rawCategory !== "string" || rawCategory.trim() === "") {
-            return "Any";
-        }
-
-        const normalized = rawCategory.trim().toLowerCase();
-
-        // Явное "any" — то же, что отсутствие категории.
-        if (normalized === "any") return "Any";
-
-        return jokeApiClient.categories.find(
-            (name) => name.toLowerCase() === normalized,
-        );
+    // Без chatId отправлять сообщение некуда — общая проверка для методов.
+    isValidChatId(chatId) {
+        return chatId !== undefined && chatId !== null;
     },
 
-    buildUnknownCategoryText(rawCategory) {
-        return (
-            `Шуток с категорией «${rawCategory.trim()}» нет. ` +
-            `Доступные категории: ${jokeApiClient.categories.join(", ")}.`
-        );
+    // Валидирует /joke: категория необязательна, но если указана,
+    // то должна быть одним словом. Возвращает запрос или null.
+    validateRequest({ category, argsCount }) {
+        if (argsCount === 0) return { category: null };
+
+        if (argsCount !== 1) return null;
+
+        const requestedCategory =
+            typeof category === "string" ? category.trim() : "";
+
+        if (requestedCategory === "") return null;
+
+        return { category: requestedCategory };
     },
 
-    async execute({ chatId, category }) {
-        if (chatId === undefined || chatId === null) return null;
+    async execute({ chatId, category, argsCount }) {
+        if (!this.isValidChatId(chatId)) return null;
 
-        const resolvedCategory = this.resolveCategory(category);
+        const request = this.validateRequest({ category, argsCount });
 
-        // Неизвестная категория: отвечаем сразу, внешний API не беспокоим.
-        if (resolvedCategory === undefined) {
+        if (request === null) {
             await telegramApiClient.sendMessage(
                 chatId,
-                this.buildUnknownCategoryText(category),
+                showJokePresenter.buildInvalidRequestText(),
             );
 
             return null;
         }
 
-        let text = this.fallbackText;
+        let joke;
 
         try {
-            const joke = await jokeApiClient.getRandomJoke(resolvedCategory);
-
-            // Пустой ответ считаем таким же сбоем, как ошибку сети.
-            if (joke.text) text = joke.text;
+            joke = await jokeApiClient.getJoke(request.category);
         } catch {
-            // Сбой jokeapi.dev не гасим молча в пустоту: ниже уйдёт заглушка.
-            // Диагностики пока нет — в слоях нет logger, это известное расхождение.
+            // Сбой сервиса шуток не превращаем в 500: отправляем заглушку.
+            await telegramApiClient.sendMessage(
+                chatId,
+                showJokePresenter.buildFallbackText(),
+            );
+
+            return null;
         }
 
-        // Ошибку отправки в Telegram не гасим: вебхук вернёт 500,
-        // и Telegram повторит доставку.
-        await telegramApiClient.sendMessage(chatId, text);
+        // null от адаптера означает «для категории нет шуток».
+        if (joke === null) {
+            await telegramApiClient.sendMessage(
+                chatId,
+                showJokePresenter.buildNotFoundText(request.category),
+            );
+
+            return null;
+        }
+
+        await telegramApiClient.sendMessage(
+            chatId,
+            showJokePresenter.buildJokeText(joke),
+        );
 
         return null;
     },

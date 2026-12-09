@@ -1,0 +1,71 @@
+@startuml 04-deployment-production
+!include <C4/C4_Deployment>
+
+title C4 — Диаграмма развёртывания: production на Render.com\nTelegram-бот: конвертер валют, погода, шутки и фото собак
+
+Deployment_Node(userDevice, "Устройство пользователя", "Смартфон или ПК") {
+    Container(telegramClient, "Telegram-клиент", "Мобильное или десктопное приложение", "Отправляет сообщения и показывает ответы бота")
+}
+
+Deployment_Node(telegramCloud, "Облако Telegram", "Инфраструктура Telegram") {
+    Container(botApi, "Telegram Bot API", "api.telegram.org, HTTPS/JSON", "Принимает вызовы бота и доставляет апдейты по вебхуку")
+}
+
+Deployment_Node(currencyCloud, "Сервис Frankfurter", "Внешний сервис, HTTPS") {
+    Container(frankfurterApi, "Frankfurter v2", "api.frankfurter.dev, HTTPS/JSON", "Отдаёт курс одной валюты к другой по GET /v2/rate/{из}/{в}, ключ не нужен")
+}
+
+Deployment_Node(weatherCloud, "Сервис WeatherAPI.com", "Внешний сервис, HTTPS") {
+    Container(weatherApi, "WeatherAPI.com v1", "api.weatherapi.com, HTTPS/JSON", "Отдаёт текущую погоду по GET /v1/current.json?q={город}&lang=ru, нужен персональный API-ключ")
+}
+
+Deployment_Node(jokeCloud, "Сервис JokeAPI", "Внешний сервис, HTTPS") {
+    Container(jokeApi, "JokeAPI v2", "v2.jokeapi.dev, HTTPS/JSON", "Отдаёт случайную безопасную шутку по GET /joke/{категория}?safe-mode, без категории — Any; ключ не нужен")
+}
+
+Deployment_Node(dogCloud, "Сервис Dog CEO", "Внешний сервис, HTTPS") {
+    Container(dogApi, "Dog CEO API", "dog.ceo/api, HTTPS/JSON", "Отдаёт адрес случайного фото собаки по GET /breeds/image/random, ключ не нужен")
+}
+
+Deployment_Node(renderCloud, "Render.com", "Управляемая облачная платформа (PaaS), план free") {
+    Deployment_Node(webService, "Web Service cat-crm-bot", "Node.js 24, pnpm, HTTPS-эндпоинт *.onrender.com") {
+        Container(honoApp, "Hono HTTP-приложение", "Node.js, Hono 4, @hono/node-server", "index.mjs + маршруты вебхука и команд + use cases /start, /convert, /weather, /joke, /dog и ответа по умолчанию + presenters всех команд + адаптеры Telegram, Frankfurter, WeatherAPI.com, JokeAPI и Dog CEO в одном процессе. Слушает PORT, который передаёт Render. Валидация входа — в use cases")
+        Container(secrets, "Конфигурация и секреты", "Render Secret File /etc/secrets/.env + Environment Variables", "BOT_TOKEN, TELEGRAM_WEBHOOK_SECRET, WEATHER_API_KEY, PUBLIC_URL; NODE_VERSION=24 задаётся в render.yaml. Реальные значения — в Render Dashboard, в git только render.yaml и .env.example")
+    }
+}
+
+BiRel_Right(userDevice, telegramCloud, "Сообщения и ответы", "HTTPS")
+Rel_Right(telegramCloud, webService, "POST /telegram/webhook", "HTTPS, порт 443")
+Rel_Up(honoApp, botApi, "sendMessage, sendPhoto, setWebhook", "HTTPS, порт 443")
+Rel_Up(honoApp, frankfurterApi, "getRate (команда /convert)", "HTTPS, порт 443")
+Rel_Up(honoApp, weatherApi, "getCurrentWeather (команда /weather)", "HTTPS, порт 443, API-ключ")
+Rel_Up(honoApp, jokeApi, "getJoke (команда /joke)", "HTTPS, порт 443, без ключа, safe-mode")
+Rel_Up(honoApp, dogApi, "getRandomDogPhoto (команда /dog)", "HTTPS, порт 443, без ключа")
+Rel(honoApp, secrets, "читает окружение при старте", "node --env-file=/etc/secrets/.env")
+
+note right of webService
+  Render терминирует TLS и выдаёт публичный
+  адрес https://<service>.onrender.com.
+  Отдельный туннель не нужен.
+  Вебхук регистрируется при старте:
+  PUBLIC_URL + /telegram/webhook.
+end note
+
+note right of secrets
+  Секреты вводятся в Render Dashboard
+  или монтируются Secret File;
+  в git не попадают.
+  Ключ WeatherAPI не выводится
+  пользователю и не пишется в ответы.
+end note
+
+note bottom of renderCloud
+  Сборка: pnpm install --frozen-lockfile.
+  Запуск: node --env-file=/etc/secrets/.env src/index.mjs.
+  Внешних БД и очередей нет; состояние — только
+  память процесса. На free-плане сервис засыпает
+  при простое, первый запрос — холодный старт.
+end note
+
+SHOW_LEGEND()
+@enduml

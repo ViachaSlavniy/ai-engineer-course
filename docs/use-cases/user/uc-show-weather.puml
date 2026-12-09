@@ -1,0 +1,67 @@
+@startuml UC_ShowWeather
+title Сценарий — Текущая погода в городе (/weather)
+
+actor "Пользователь" as user
+participant "Бот" as bot
+
+== Запрос погоды ==
+
+user -> bot : "/weather <город>"
+activate bot
+
+alt Город найден
+    note right of bot
+        Пример: /weather Минск
+    end note
+    bot --> user : "🌤 Минск, Belarus (2026-11-11 14:30)"
+    bot --> user : "Пасмурно, 3°C (ощущается как -0.4°C)"
+    bot --> user : "Ветер 14.4 км/ч, влажность 81%"
+else Город не указан
+    note right of bot
+        Пример: /weather
+    end note
+    bot --> user : "🤔 Не указан город."
+    bot --> user : "Формат: /weather <город>\nНапример: /weather Минск"
+else Сервис погоды не нашёл такой город
+    note right of bot
+        Пример: /weather Nowhereville
+    end note
+    bot --> user : "❌ Не нашёл город «Nowhereville»."
+    bot --> user : "Формат: /weather <город>\nНапример: /weather Минск"
+else Сервис погоды недоступен
+    note right of bot
+        Для пользователя причина одна: сбой
+        сервиса, неверный ключ доступа
+        или любая другая ошибка
+    end note
+    bot --> user : "⚠️ Сервис погоды сейчас недоступен, попробуй позже."
+end
+
+deactivate bot
+
+note right of bot
+    В успешном ответе: город и страна так,
+    как их вернул сервис, местное время города,
+    описание погоды на русском, температура,
+    ощущаемая температура, скорость ветра
+    и влажность
+end note
+
+note over user, bot
+    Городом считается весь текст после команды:
+    /weather New York распознаётся целиком.
+    Город можно писать по-русски или по-английски
+end note
+
+note over user, bot
+    Команда не зависит от регистра, а в группе
+    имя бота не мешает ответу:
+    /Weather@ИмяБота Минск
+end note
+
+note over user, bot
+    Ключ доступа к сервису погоды пользователю
+    не показывается и в ответ не попадает
+end note
+
+@enduml

@@ -1,0 +1,25 @@
+services:
+  - type: web
+    name: cat-crm-bot
+    runtime: node
+    plan: free
+    buildCommand: pnpm install --frozen-lockfile
+    startCommand: node --env-file=/etc/secrets/.env src/index.mjs
+    # Changes only in these paths do not trigger an autodeploy
+    buildFilter:
+      ignoredPaths:
+        - docs/**
+        - "*.md"
+    envVars:
+      - key: NODE_VERSION
+        value: 24
+      # Secrets: values are entered in the Render dashboard, not stored in git
+      - key: TELEGRAM_TOKEN
+        sync: false
+      - key: WEBHOOK_SECRET
+        sync: false
+      - key: WEATHER_API_KEY
+        sync: false
+      # https://<service-name>.onrender.com, without a trailing slash
+      - key: PUBLIC_URL
+        sync: false

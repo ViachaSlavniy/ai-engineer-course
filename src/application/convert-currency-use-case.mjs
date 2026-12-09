@@ -1,124 +1,69 @@
 import { frankfurterApiClient } from "../adapters/frankfurter-api-client.mjs";
 import { telegramApiClient } from "../adapters/telegram-api-client.mjs";
+import { convertCurrencyPresenter } from "../presentation/convert-currency-presenter.mjs";
 
 // ---------------------------------------------------------------------
 // APPLICATION: Convert currency use case
-// Сценарий команды /convert: пересчёт суммы в USD без задержки.
-// Формат: /convert 100 RUB или /convert RUB (сумма по умолчанию 1).
+// Сценарий команды /convert: пересчёт суммы из одной валюты в другую.
+// Роутер разбирает аргументы, use case валидирует amount, from, to.
+// Тексты собирает convertCurrencyPresenter из Presentation.
+// Ответ отправляется сразу, без задержки: это ответ на команду.
 // ---------------------------------------------------------------------
 
 export const convertCurrencyUseCase = {
-    // Куда всегда конвертируем: доллар США.
-    targetCurrency: "USD",
-
-    hintText:
-        "Укажи сумму и валюту, например: /convert 100 RUB — пересчёт в USD",
-
-    invalidRequestText:
-        "Не понял запрос. Пример: /convert 100 RUB " +
-        "(сумма в указанной валюте пересчитывается в USD)",
-
-    fallbackText:
-        "Не получилось узнать курс 😔 Сервис курсов сейчас недоступен, " +
-        "попробуй ещё раз чуть позже.",
-
-    // Сумма может прийти с запятой: «100,5» — это 100.5.
-    parseAmount(rawAmount) {
-        const value = Number(String(rawAmount).replace(",", "."));
-
-        return Number.isFinite(value) && value > 0 ? value : null;
+    // Без chatId отправлять сообщение некуда — общая проверка для методов.
+    isValidChatId(chatId) {
+        return chatId !== undefined && chatId !== null;
     },
 
-    // Разбирает аргументы команды: [сумма?] <валюта>. Цель всегда USD.
-    // Возвращает { amount, from, to } или null, если формат не наш.
-    parseArgs(args) {
-        if (!Array.isArray(args) || args.length < 1 || args.length > 2) {
-            return null;
-        }
+    // Валидирует поля /convert: ровно три аргумента, положительная сумма
+    // и коды валют из трёх латинских букв.
+    // Возвращает нормализованный запрос или null, если формат не наш.
+    validateRequest({ amount, from, to, argsCount }) {
+        if (argsCount !== 3) return null;
 
-        const hasAmount = args.length === 2;
-        const amount = hasAmount ? this.parseAmount(args[0]) : 1;
+        // Не даём Number() принять «1e3», пустую строку и прочие вольности.
+        if (!/^\d+(?:\.\d+)?$/.test(amount)) return null;
 
-        if (amount === null) return null;
+        const parsedAmount = Number(amount);
 
-        const from = args.at(-1).toUpperCase();
+        if (!Number.isFinite(parsedAmount) || parsedAmount <= 0) return null;
 
         // Код валюты — три латинские буквы; существование проверит API.
-        if (!/^[A-Z]{3}$/.test(from)) return null;
+        if (!/^[A-Z]{3}$/.test(from) || !/^[A-Z]{3}$/.test(to)) return null;
 
-        return { amount, from, to: this.targetCurrency };
+        return { amount: parsedAmount, from, to };
     },
 
-    // 2026-11-29 -> 29.11.2026; неожиданный формат оставляем как есть.
-    formatDate(isoDate) {
-        const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(isoDate ?? "");
+    async execute({ chatId, amount, from, to, argsCount }) {
+        if (!this.isValidChatId(chatId)) return null;
 
-        return match ? `${match[3]}.${match[2]}.${match[1]}` : String(isoDate);
-    },
-
-    formatNumber(value, options) {
-        return new Intl.NumberFormat("ru-RU", options).format(value);
-    },
-
-    buildRateText({ amount, from, to }, { rate, date }) {
-        const rateText = this.formatNumber(rate, {
-            minimumFractionDigits: 2,
-            maximumFractionDigits: 4,
+        const request = this.validateRequest({
+            amount,
+            from,
+            to,
+            argsCount,
         });
-        const lines = [];
-
-        // При сумме 1 итог совпал бы со строкой курса — не дублируем.
-        if (amount !== 1) {
-            const amountText = this.formatNumber(amount, {
-                maximumFractionDigits: 2,
-            });
-            const convertedText = this.formatNumber(amount * rate, {
-                minimumFractionDigits: 2,
-                maximumFractionDigits: 2,
-            });
-
-            lines.push(`${amountText} ${from} = ${convertedText} ${to}`);
-        }
-
-        lines.push(
-            `Курс: 1 ${from} = ${rateText} ${to}`,
-            `Курс на ${this.formatDate(date)}, источник: frankfurter.dev`,
-        );
-
-        return lines.join("\n");
-    },
-
-    buildUnknownCurrencyText(currency) {
-        return (
-            `Не знаю валюту «${currency}». ` +
-            "Проверь код: например, EUR, RUB, GBP, JPY."
-        );
-    },
-
-    async execute({ chatId, args }) {
-        if (chatId === undefined || chatId === null) return null;
-
-        if (!Array.isArray(args) || args.length === 0) {
-            await telegramApiClient.sendMessage(chatId, this.hintText);
-
-            return null;
-        }
-
-        const request = this.parseArgs(args);
 
         if (request === null) {
-            await telegramApiClient.sendMessage(chatId, this.invalidRequestText);
+            await telegramApiClient.sendMessage(
+                chatId,
+                convertCurrencyPresenter.buildInvalidRequestText(),
+            );
 
             return null;
         }
 
-        let rate = null;
+        let rate;
 
         try {
             rate = await frankfurterApiClient.getRate(request.from, request.to);
         } catch {
-            // Сбой API не превращаем в 500: ниже уйдёт заглушка.
-            await telegramApiClient.sendMessage(chatId, this.fallbackText);
+            // Сбой сервиса курсов не превращаем в 500: отправляем заглушку.
+            await telegramApiClient.sendMessage(
+                chatId,
+                convertCurrencyPresenter.buildFallbackText(),
+            );
 
             return null;
         }
@@ -127,7 +72,7 @@ export const convertCurrencyUseCase = {
         if (rate === null) {
             await telegramApiClient.sendMessage(
                 chatId,
-                this.buildUnknownCurrencyText(request.from),
+                convertCurrencyPresenter.buildUnknownCurrencyText(request.to),
             );
 
             return null;
@@ -135,7 +80,7 @@ export const convertCurrencyUseCase = {
 
         await telegramApiClient.sendMessage(
             chatId,
-            this.buildRateText(request, rate),
+            convertCurrencyPresenter.buildRateText(request, rate),
         );
 
         return null;

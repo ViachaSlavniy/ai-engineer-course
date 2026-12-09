@@ -1,0 +1,60 @@
+@startuml 03-component-show-dog
+!include <C4/C4_Component>
+
+title C4 — Уровень 3: команда /dog\nСлучайное фото собаки из Dog CEO
+
+AddElementTag("presentation", $bgColor="#1168BD", $fontColor="#FFFFFF", $borderColor="#0B4F8F", $legendText="Presentation — приём HTTP, разбор команды, тексты ответов")
+AddElementTag("application", $bgColor="#2E7D32", $fontColor="#FFFFFF", $borderColor="#1B5E20", $legendText="Application — валидация входа и бизнес-сценарии (use cases)")
+AddElementTag("adapter", $bgColor="#8D6E63", $fontColor="#FFFFFF", $borderColor="#5D4037", $legendText="Adapters — общение с внешними данными")
+
+AddBoundaryTag("presentationLayer", $bgColor="#E8F1FB", $borderColor="#1168BD", $fontColor="#0B4F8F")
+AddBoundaryTag("applicationLayer", $bgColor="#EDF7ED", $borderColor="#2E7D32", $fontColor="#1B5E20")
+AddBoundaryTag("adapterLayer", $bgColor="#F9F2ED", $borderColor="#8D6E63", $fontColor="#5D4037")
+
+LAYOUT_TOP_DOWN()
+
+System_Ext(telegram, "Telegram Bot API", "api.telegram.org")
+System_Ext(dogApi, "Dog CEO API", "dog.ceo/api")
+
+Container_Boundary(app, "Hono HTTP-приложение") {
+    Boundary(presentationLayer, "Presentation", $tags="presentationLayer") {
+        Component(httpApp, "presentation/http-app.mjs", "Hono-приложение", "Монтирует telegramWebhookRouter по пути /telegram и задаёт notFound", $tags="presentation")
+        Component(webhookRouter, "presentation/telegram-webhook-router.mjs", "Маршрут вебхука", "POST /telegram/webhook: проверяет secret-token, берёт update.message и вызывает telegramMessagesRouter.route({ chatId, text, userName })", $tags="presentation")
+        Component(messagesRouter, "presentation/telegram-messages-router.mjs", "Диспетчер команд", "Для /dog вызывает showDogUseCase.execute({ chatId }); слова после команды игнорируются", $tags="presentation")
+        Component(dogPresenter, "presentation/show-dog-presenter.mjs", "Презентер /dog", "buildFallbackText, buildSendPhotoFailedText: тексты ответов при сбое сервиса фото и ошибке отправки картинки; подписи у фото нет", $tags="presentation")
+    }
+
+    Boundary(applicationLayer, "Application", $tags="applicationLayer") {
+        Component(dogUsecase, "application/show-dog-use-case.mjs", "Команда /dog", "execute({ chatId }): getRandomDogPhoto получает адрес картинки, sendPhoto отправляет её в чат; при сбое сервиса или отказе Telegram отправляет текст из showDogPresenter; всегда возвращает null", $tags="application")
+    }
+
+    Boundary(adapterLayer, "Adapters", $tags="adapterLayer") {
+        Component(telegramAdapter, "adapters/telegram-api-client.mjs", "Telegram API client", "sendMessage(chatId, text), sendPhoto(chatId, photoUrl): HTTP к Telegram API, DTO наружу, токен из src/config.mjs", $tags="adapter")
+        Component(dogAdapter, "adapters/dog-api-client.mjs", "Dog CEO API client", "getRandomDogPhoto(): GET /breeds/image/random; DTO { imageUrl } из message при status: success, прочие ответы и ошибки — Error; ключ не нужен", $tags="adapter")
+    }
+}
+
+Rel(telegram, httpApp, "POST /telegram/webhook", "HTTPS + secret-token")
+Rel(httpApp, webhookRouter, "route('/telegram', ...)")
+Rel(webhookRouter, messagesRouter, "route({ chatId, text, userName })")
+Rel(messagesRouter, dogUsecase, "execute({ chatId })")
+Rel(dogUsecase, dogPresenter, "build*Text(...) — тексты ошибок")
+Rel(dogUsecase, dogAdapter, "getRandomDogPhoto()")
+Rel(dogAdapter, dogApi, "HTTPS / JSON, без ключа")
+Rel(dogUsecase, telegramAdapter, "sendPhoto(chatId, imageUrl) | sendMessage(chatId, текст) сразу")
+Rel(telegramAdapter, telegram, "HTTPS / JSON")
+
+note bottom of app
+  Показан только путь команды /dog.
+  Слова после команды игнорируются; каждый запрос — новое фото.
+  Фото приходит картинкой без подписи, а не текстовой ссылкой.
+  Недоступность Dog CEO, ошибка ответа или неожиданный формат —
+  «Сервис с фото собак сейчас недоступен, попробуй позже».
+  Отказ Telegram принять картинку —
+  «Не получилось отправить фото, попробуй ещё раз».
+  Бот не падает, остальные команды продолжают работать.
+  Остальные use cases — на отдельных L3-диаграммах.
+end note
+
+SHOW_LEGEND()
+@enduml

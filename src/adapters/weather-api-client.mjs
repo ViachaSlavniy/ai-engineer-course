@@ -1,40 +1,31 @@
+import { config } from "../config.mjs";
+
 // ---------------------------------------------------------------------
 // ADAPTER: Weather API client
-// Единственный, кто знает про HTTP и формат ответов wttr.in.
-// Наружу отдаёт DTO, поэтому остальные слои не видят current_condition.*.
+// Единственный, кто знает про HTTP и формат ответов WeatherAPI.com.
+// Наружу отдаёт DTO, поэтому остальные слои не видят current.* и location.*.
 // ---------------------------------------------------------------------
 
 export const weatherApiClient = {
-    // wttr.in не требует ключа; город идёт прямо в путь, format=j1 — JSON.
-    baseUrl: "https://wttr.in",
+    // WeatherAPI.com требует персональный ключ; он живёт только в адаптере
+    // и не попадает ни в ответы пользователю, ни в другие слои.
+    baseUrl: "https://api.weatherapi.com/v1",
 
-    // На неизвестный город приходит HTTP 500 с этим текстом, а не 404,
-    // поэтому отличаем «не нашёл город» от реального сбоя по телу ответа.
-    notFoundMarker: "location not found",
+    // WeatherAPI отвечает на неизвестный город HTTP 400 с этим кодом ошибки.
+    notFoundErrorCode: 1006,
 
     // Возвращает DTO текущей погоды или null, если город не найден.
     async getCurrentWeather(city) {
-        const url = `${this.baseUrl}/${encodeURIComponent(city)}?format=j1`;
+        const url =
+            `${this.baseUrl}/current.json` +
+            `?key=${encodeURIComponent(config.weatherApiKey)}` +
+            `&q=${encodeURIComponent(city)}` +
+            `&lang=ru`;
 
-        // wttr.in просит представляться осмысленным User-Agent
-        // и не любит частые запросы с одного адреса.
-        const response = await fetch(url, {
-            headers: { "User-Agent": "telegram-echo-bot" },
-        });
-
-        if (!response.ok) {
-            const body = await response.text();
-
-            if (body.includes(this.notFoundMarker)) return null;
-
-            throw new Error(
-                `Weather API: getCurrentWeather - ${body.slice(0, 120)} (HTTP ${response.status})`,
-            );
-        }
+        const response = await fetch(url);
 
         let data;
 
-        // wttr.in отдаёт JSON с Content-Type: text/plain — это не ошибка.
         try {
             data = await response.json();
         } catch {
@@ -43,26 +34,40 @@ export const weatherApiClient = {
             );
         }
 
-        const current = data.current_condition?.[0];
+        // 400 + код 1006 = «No matching location found»:
+        // это пользовательская ситуация, а не сбой сервиса.
+        if (
+            response.status === 400 &&
+            Number(data.error?.code) === this.notFoundErrorCode
+        ) {
+            return null;
+        }
 
-        if (!current) {
+        if (!response.ok) {
             throw new Error(
-                "Weather API: getCurrentWeather - в ответе нет current_condition",
+                `Weather API: getCurrentWeather - ${data.error?.message ?? "ошибка"} (HTTP ${response.status})`,
             );
         }
 
-        const area = data.nearest_area?.[0];
+        const location = data.location;
+        const current = data.current;
 
-        // Названия в ответе — массивы вида [{ value }]; берём первое значение.
+        if (!location || !current) {
+            throw new Error(
+                "Weather API: getCurrentWeather - в ответе нет location или current",
+            );
+        }
+
+        // Наружу уходит только DTO: поля weather API остаются внутри адаптера.
         return {
-            city: area?.areaName?.[0]?.value ?? city,
-            country: area?.country?.[0]?.value ?? null,
-            temperatureC: Number(current.temp_C),
-            feelsLikeC: Number(current.FeelsLikeC),
-            description: current.weatherDesc?.[0]?.value?.trim() ?? null,
+            city: location.name ?? city,
+            country: location.country ?? null,
+            localtime: location.localtime ?? null,
+            temperatureC: Number(current.temp_c),
+            feelsLikeC: Number(current.feelslike_c),
+            description: current.condition?.text?.trim() ?? null,
+            windKph: Number(current.wind_kph),
             humidity: Number(current.humidity),
-            windKmph: Number(current.windspeedKmph),
-            windDirection: current.winddir16Point ?? null,
         };
     },
 };

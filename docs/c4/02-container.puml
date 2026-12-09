@@ -1,34 +1,62 @@
 @startuml 02-container
 !include <C4/C4_Container>
 
-title C4 — Уровень 2: Контейнеры\nTelegram Echo Bot
+title C4 — Уровень 2: Контейнеры системы (AS IS = TO BE)\nTelegram-бот: конвертер валют, погода, шутки и фото собак\nпо docs/specs, docs/use-cases и src/
 LAYOUT_LEFT_RIGHT()
 
-Person(user, "Пользователь Telegram", "Пишет боту текстовые сообщения")
+Person(user, "Пользователь Telegram", "Пишет боту в личный чат или в группу")
 
-System_Boundary(system, "Telegram Echo Bot") {
-    Container(app, "Hono HTTP-приложение", "Node.js 22+, ESM, Hono 4, @hono/node-server", "Один процесс: index.mjs, presentation/http-app.mjs, presentation/telegram-webhook-router.mjs, presentation/telegram-messages-router.mjs, application и adapters. Слушает PORT (по умолчанию 3002), принимает POST /telegram/webhook")
+System_Boundary(system, "Telegram-бот: конвертер валют, погода, шутки и фото собак") {
+    Container(app, "Hono HTTP-приложение", "Node.js 22+, ESM, Hono 4, @hono/node-server", "Один процесс: index.mjs, маршруты вебхука и команд, use cases /start, /convert, /weather, /joke, /dog и ответа по умолчанию, presenters всех команд, адаптеры Telegram, Frankfurter, WeatherAPI.com, JokeAPI и Dog CEO. Валидация входа — в use cases. Слушает PORT (по умолчанию 3002; в production PORT передаёт Render), принимает POST /telegram/webhook")
 }
 
 System_Ext(telegram, "Telegram Bot API", "api.telegram.org: доставка вебхуков и отправка сообщений")
-System_Ext(jokeApi, "JokeAPI", "v2.jokeapi.dev: случайные шутки, JSON, без ключа")
-System_Ext(weatherApi, "wttr.in", "wttr.in: текущая погода по городу, JSON, без ключа")
-System_Ext(frankfurterApi, "Frankfurter", "api.frankfurter.dev: справочные курсы валют, JSON, без ключа; бот берёт курс к USD")
-System_Ext(tunnel, "Публичный HTTPS-туннель", "TLS-терминация и проксирование на localhost:3002")
+System_Ext(frankfurterApi, "Frankfurter", "api.frankfurter.dev: справочные курсы валют, JSON, без ключа")
+System_Ext(weatherApi, "WeatherAPI.com", "api.weatherapi.com: текущая погода, JSON, персональный API-ключ")
+System_Ext(jokeApi, "JokeAPI", "v2.jokeapi.dev: случайные безопасные шутки, JSON, без ключа; без категории используется Any")
+System_Ext(dogApi, "Dog CEO API", "dog.ceo/api: случайные фото собак, JSON, без ключа")
+System_Ext(httpsIngress, "Публичный HTTPS-вход", "TLS-терминация и маршрутизация: Render.com в production или туннель (ngrok/localhost.run) при локальной разработке")
+Container_Ext(secrets, "Конфигурация и секреты", "Переменные окружения / .env", "BOT_TOKEN, TELEGRAM_WEBHOOK_SECRET, WEATHER_API_KEY src/config.mjs читает из process.env; PORT и PUBLIC_URL — обязательные переменные; шаблон — .env.example. JokeAPI, Frankfurter и Dog CEO не требуют ключа")
 
 Rel(user, telegram, "Пишет сообщение боту")
-Rel(telegram, tunnel, "POST /telegram/webhook", "HTTPS, secret-token")
-Rel(tunnel, app, "Проксирует запрос на порт 3002", "HTTP")
-Rel(app, telegram, "sendMessage, setWebhook", "HTTPS, JSON")
-Rel(app, jokeApi, "GET /joke/<category>?safe-mode", "HTTPS, JSON")
-Rel(app, weatherApi, "GET /<city>?format=j1", "HTTPS, JSON")
-Rel(app, frankfurterApi, "GET /v2/rate/<currency>/USD", "HTTPS, JSON")
+Rel(telegram, httpsIngress, "POST /telegram/webhook", "HTTPS, secret-token")
+Rel(httpsIngress, app, "Проксирует запрос в приложение", "HTTPS в production / HTTP localhost при локальной разработке")
+Rel(app, telegram, "sendMessage, sendPhoto, setWebhook", "HTTPS, JSON")
+Rel(app, frankfurterApi, "GET /v2/rate/{из}/{в}", "HTTPS, JSON")
+Rel(app, weatherApi, "GET /v1/current.json?q={город}&lang=ru", "HTTPS, JSON, API-ключ")
+Rel(app, jokeApi, "GET /joke/{категория}?safe-mode", "HTTPS, JSON, без ключа")
+Rel(app, dogApi, "GET /breeds/image/random", "HTTPS, JSON, без ключа")
+Rel(app, secrets, "читает src/config.mjs, PORT и PUBLIC_URL")
 Rel(telegram, user, "Доставляет ответ")
 
-note right of tunnel
-  Реальный адрес туннеля в коде не указан:
-  в src/index.mjs стоит плейсхолдер «АДРЕС_ТУННЕЛЯ»,
-  его нужно заменить на реальный HTTPS-адрес.
+note right of httpsIngress
+  Production: Render.com выдаёт https://<service>.onrender.com
+  и сам терминирует TLS, отдельный туннель не нужен.
+  Локально: PUBLIC_URL указывает на адрес туннеля,
+  он пробрасывает запрос на localhost:3002.
+  Путь /telegram/webhook добавляет src/index.mjs.
+  Переменная PUBLIC_URL обязательна для регистрации вебхука.
+end note
+
+note right of secrets
+  Ключ WeatherAPI не выводится пользователю
+  и не попадает в ответы бота.
+  Реальные значения лежат в .env/окружении;
+  в репозитории только .env.example.
+end note
+
+note right of jokeApi
+  Бот всегда включает safe-mode.
+  Шутка показывается как есть, без перевода.
+  Одна часть — текст, две части —
+  завязка, пустая строка, развязка.
+end note
+
+note right of dogApi
+  /dog отправляет картинку через Telegram sendPhoto,
+  без подписи и без текстовой ссылки.
+  Каждый запрос — новое случайное фото;
+  слова после команды игнорируются.
 end note
 
 SHOW_LEGEND()
