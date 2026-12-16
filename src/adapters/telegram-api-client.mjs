@@ -9,6 +9,9 @@ import { config } from "../config.mjs";
 export const telegramApiClient = {
     baseUrl: `https://api.telegram.org/bot${config.botToken}`,
 
+    // Таймаут HTTP-запросов, чтобы апдейт не ждал зависший Telegram бесконечно.
+    requestTimeoutMs: 10_000,
+
     async sendMessage(chatId, text) {
         const response = await fetch(`${this.baseUrl}/sendMessage`, {
             method: "POST",
@@ -17,6 +20,7 @@ export const telegramApiClient = {
                 chat_id: chatId,
                 text,
             }),
+            signal: AbortSignal.timeout(this.requestTimeoutMs),
         });
 
         let data;
@@ -46,6 +50,7 @@ export const telegramApiClient = {
                 chat_id: chatId,
                 photo: photoUrl,
             }),
+            signal: AbortSignal.timeout(this.requestTimeoutMs),
         });
 
         let data;
@@ -83,6 +88,7 @@ export const telegramApiClient = {
                     url: webhookUrl,
                     secret_token: config.telegramWebhookSecret,
                 }),
+                signal: AbortSignal.timeout(this.requestTimeoutMs),
             });
 
             const data = await response.json();

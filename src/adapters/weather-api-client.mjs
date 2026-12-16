@@ -11,6 +11,9 @@ export const weatherApiClient = {
     // и не попадает ни в ответы пользователю, ни в другие слои.
     baseUrl: "https://api.weatherapi.com/v1",
 
+    // Таймаут HTTP-запроса, чтобы вебхук не ждал зависший сервис бесконечно.
+    requestTimeoutMs: 10_000,
+
     // WeatherAPI отвечает на неизвестный город HTTP 400 с этим кодом ошибки.
     notFoundErrorCode: 1006,
 
@@ -22,7 +25,9 @@ export const weatherApiClient = {
             `&q=${encodeURIComponent(city)}` +
             `&lang=ru`;
 
-        const response = await fetch(url);
+        const response = await fetch(url, {
+            signal: AbortSignal.timeout(this.requestTimeoutMs),
+        });
 
         let data;
 

@@ -22,22 +22,22 @@ Hono-приложение на Node.js 22+, принимающее апдейт�
 2. Установите зависимости и запустите:
 
    ```bash
-   npm install
-   npm run dev
+   pnpm install
+   pnpm run dev
    ```
 
 3. Приложение слушает порт `3002` (можно переопределить через `PORT`).
    Адрес публичного HTTPS-туннеля задайте через `PUBLIC_URL`, например:
 
    ```bash
-   PUBLIC_URL=https://example.ngrok.app npm start
+   PUBLIC_URL=https://example.ngrok.app pnpm start
    ```
 
    В PowerShell:
 
    ```powershell
    $env:PUBLIC_URL = "https://example.ngrok.app"
-   npm start
+   pnpm start
    ```
 
    При старте бот зарегистрирует вебхук на

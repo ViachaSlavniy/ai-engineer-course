@@ -64,7 +64,7 @@
 | `docs/specs/*.md` | ТЗ: команды, ошибки, формат ответов |
 | `docs/use-cases/user/*.puml` | пользовательские сценарии |
 | `docs/c4/*.puml` | C4-диаграммы целевой системы (источник истины по архитектуре) |
-| `package.json` | скрипты `dev` (`node --watch src/index.mjs`) и `start`, зависимости Hono |
+| `package.json` | скрипты `dev` и `start` (с `--env-file-if-exists=.env --env-file-if-exists=.env.local`; у `dev` ещё `--watch`), `tunnel`, зависимости Hono; пакетный менеджер — pnpm |
 
 Имена папок и файлов — kebab-case. Точка сборки — `src/index.mjs`: здесь
 и только здесь создаётся приложение, поднимается HTTP-сервер и регистрируется
@@ -141,6 +141,27 @@
 а импорт Presentation из Application убирается. Новые use cases не должны
 закреплять этот импорт как постоянный.
 
+## Planned evolution
+
+Планируемые шаги, которые уберут осознанные отклонения от направления
+зависимостей. До их выполнения новые изменения не должны углублять эти
+отклонения:
+
+1. **Use cases возвращают результат, презентеры вызывает Presentation.**
+   Сейчас каждый use case сам импортирует свой presenter и отправляет
+   готовый текст через `telegramApiClient`. Цель: use case возвращает
+   результат (DTO или доменный результат), Presentation выбирает presenter,
+   формирует текст и отправляет его; импорт Presentation из Application
+   исчезает.
+2. **Секрет вебхука передаётся в роутер параметром.** Сейчас
+   `telegram-webhook-router` импортирует `config` из `src/config.mjs`.
+   Цель: `src/index.mjs` передаёт секрет в роутер, и Presentation больше
+   не зависит от файла конфигурации.
+3. **Логгер передаётся параметрами из `index.mjs`.** Сейчас диагностика
+   в `index.mjs` и адаптерах идёт через `console`. Цель: `index.mjs`
+   создаёт логгер и передаёт его адаптерам; в Application и Presentation
+   `console` не появляется.
+
 ## Разбор и валидация входных данных
 
 - **Валидация данных команды происходит только в use case, а не в
@@ -166,6 +187,13 @@
   к валидации данных команды не относятся и остаются в Presentation.
 
 ## Контракты слоёв
+
+Все HTTP-запросы адаптеров выполняются через `fetch` с таймаутом
+`AbortSignal.timeout(this.requestTimeoutMs)`; `requestTimeoutMs` равен
+`10_000` мс и задаётся свойством адаптера. По таймауту запрос отклоняется
+с ошибкой и идёт по обычному пути обработки ошибок адаптера: внешние
+сервисы дают `Error` → fallback в use case, `sendMessage`/`sendPhoto`
+пробрасывают ошибку в Телеграм, `setWebhook` пишет в консоль и не бросает.
 
 ### Adapter — `telegramApiClient`
 
@@ -612,7 +640,11 @@ Telegram Bot API
 - адрес туннеля: `PUBLIC_URL` из окружения; путь `/telegram/webhook`
   добавляет `src/index.mjs`; переменная обязательна для регистрации
   вебхука;
-- `npm run dev` — `node --watch src/index.mjs`, `npm start` — `node src/index.mjs`.
+- `pnpm dev` — `node --env-file-if-exists=.env --env-file-if-exists=.env.local --watch src/index.mjs`;
+- `pnpm start` — `node --env-file-if-exists=.env --env-file-if-exists=.env.local src/index.mjs`;
+- `pnpm tunnel` — SSH-туннель на `localhost:3002`;
+- флаги `--env-file-if-exists` подхватывают `.env` и `.env.local`, если
+  файлы существуют, и не падают, если их нет; пакетный менеджер — pnpm.
 
 ## Обновление C4-диаграмм
 
@@ -709,6 +741,12 @@ Telegram Bot API
   (`parseConvertArgs`, `parseWeatherCity`, `parseJokeArgs`,
   `validateRequest`, `buildWeatherText`, `buildJokeText`), команды —
   вложенным объектом `telegramMessagesRouter.commands`;
+- **именование presenter'ов**: presenter называется по своему use case:
+  `<use-case>-use-case.mjs` → `<use-case>-presenter.mjs`, экспорт —
+  `<useCase>Presenter` (например, `convert-currency-use-case.mjs` →
+  `convert-currency-presenter.mjs` / `convertCurrencyPresenter`,
+  `show-weather-use-case.mjs` → `show-weather-presenter.mjs` /
+  `showWeatherPresenter`); один use case — один presenter;
 - Hono-объекты настраиваются цепочкой в том же выражении:
   `new Hono().route(...).notFound(...)`, `new Hono().post(...)`;
 - исключение — `src/index.mjs`: это скрипт-точка входа, он ничего
