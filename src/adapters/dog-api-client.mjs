@@ -8,9 +8,14 @@ export const dogApiClient = {
     // Dog CEO не требует ключа: это открытый справочник фото собак.
     baseUrl: "https://dog.ceo/api",
 
+    // Таймаут HTTP-запроса, чтобы вебхук не ждал зависший сервис бесконечно.
+    requestTimeoutMs: 10_000,
+
     // Возвращает DTO со ссылкой на случайное фото собаки.
     async getRandomDogPhoto() {
-        const response = await fetch(`${this.baseUrl}/breeds/image/random`);
+        const response = await fetch(`${this.baseUrl}/breeds/image/random`, {
+            signal: AbortSignal.timeout(this.requestTimeoutMs),
+        });
 
         let data;
 

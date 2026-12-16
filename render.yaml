@@ -14,9 +14,9 @@ services:
       - key: NODE_VERSION
         value: 24
       # Secrets: values are entered in the Render dashboard, not stored in git
-      - key: TELEGRAM_TOKEN
+      - key: BOT_TOKEN
         sync: false
-      - key: WEBHOOK_SECRET
+      - key: TELEGRAM_WEBHOOK_SECRET
         sync: false
       - key: WEATHER_API_KEY
         sync: false

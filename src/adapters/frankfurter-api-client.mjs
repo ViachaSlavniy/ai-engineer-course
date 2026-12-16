@@ -9,12 +9,17 @@ export const frankfurterApiClient = {
     // Курсы справочные (центральные банки), обновляются раз в день.
     baseUrl: "https://api.frankfurter.dev/v2",
 
+    // Таймаут HTTP-запроса, чтобы вебхук не ждал зависший сервис бесконечно.
+    requestTimeoutMs: 10_000,
+
     // Возвращает DTO курса или null, если код валюты неизвестен (HTTP 422).
     async getRate(base, quote) {
         const url =
             `${this.baseUrl}/rate/${encodeURIComponent(base)}` +
             `/${encodeURIComponent(quote)}`;
-        const response = await fetch(url);
+        const response = await fetch(url, {
+            signal: AbortSignal.timeout(this.requestTimeoutMs),
+        });
 
         let data;
 

@@ -8,6 +8,9 @@ export const jokeApiClient = {
     // JokeAPI не требует ключа: лимит 120 запросов в минуту.
     baseUrl: "https://v2.jokeapi.dev",
 
+    // Таймаут HTTP-запроса, чтобы вебхук не ждал зависший сервис бесконечно.
+    requestTimeoutMs: 10_000,
+
     // Возвращает DTO шутки или null, если для категории нет шуток.
     async getJoke(category) {
         // Без категории JokeAPI ждёт Any; safe-mode отсекает
@@ -20,7 +23,9 @@ export const jokeApiClient = {
             `${this.baseUrl}/joke/${encodeURIComponent(requestedCategory)}` +
             "?safe-mode";
 
-        const response = await fetch(url);
+        const response = await fetch(url, {
+            signal: AbortSignal.timeout(this.requestTimeoutMs),
+        });
 
         let data;
 

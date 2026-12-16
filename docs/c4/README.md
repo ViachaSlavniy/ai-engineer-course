@@ -71,7 +71,7 @@ HTTPS-туннель и production на Render.com, где туннель не �
 - Один процесс Node.js, вебхук вместо polling, без БД и очередей.
 - Локальная разработка: процесс на машине разработчика, `PUBLIC_URL`
   указывает на публичный HTTPS-туннель (ngrok или localhost.run,
-  `npm run tunnel`), секреты — в `.env`/`.env.local`, которые не коммитятся.
+  `pnpm tunnel`), секреты — в `.env`/`.env.local`, которые не коммитятся.
 - Production: Render.com Web Service (`cat-crm-bot`, Node.js 24), TLS
   и `PORT` предоставляет Render, сборка — `pnpm install --frozen-lockfile`,
   запуск — `node --env-file=/etc/secrets/.env src/index.mjs`, секреты —
